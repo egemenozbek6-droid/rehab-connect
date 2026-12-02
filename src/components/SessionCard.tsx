@@ -15,7 +15,7 @@ export function SessionCard({ session, teacherName, media, studentName, children
       <Progress value={session.progress} />
       {session.developmentNote && <p className="module-note"><strong>Gelişim notu:</strong> {session.developmentNote}</p>}
       {session.lessonNote && <p className="module-note"><strong>Seans notu:</strong> {session.lessonNote}</p>}
-      {session.homework && <div className="module-homework"><strong>Ev çalışması</strong><span>{session.homework}</span></div>}
+      {session.homework && <div className="module-homework"><strong>Ev çalışması</strong><span>{session.homework}</span>{session.homeworkStatus && <span className={'badge ' + (session.homeworkStatus === 'done' ? 'badge-green' : 'badge-orange')}>{session.homeworkStatus === 'done' ? '✅ Yapıldı' : '⏳ Yapılamadı'}</span>}</div>}
       <MediaStrip items={media} />
       {session.archived && <span className="badge badge-orange">Arşivlendi</span>}
       {children}

@@ -1,0 +1,62 @@
+import { useState } from 'react'
+import { useStore } from '../store'
+import { Header } from '../components/ui'
+import { fmtDate } from '../lib/dates'
+import { APP_NAME } from '../lib/brand'
+
+const monthOf = (iso: string) => {
+  const d = new Date(iso)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+}
+const monthLabel = (key: string) => new Date(key + '-01T12:00:00').toLocaleDateString('tr-TR', { month: 'long', year: 'numeric' })
+
+export function ReportScreen() {
+  const { me, students, sessions, userById } = useStore()
+  const mine = students.filter(s => !s.archived && (me?.role === 'admin' || (me?.role === 'teacher' && s.teacherId === me.id) || (me?.role === 'parent' && s.parentId === me.id)))
+  const [studentId, setStudentId] = useState(mine[0]?.id ?? '')
+  const student = mine.find(s => s.id === studentId)
+  const all = sessions.filter(s => s.studentId === studentId && !s.archived)
+  const months = [...new Set([monthOf(new Date().toISOString()), ...all.map(s => monthOf(s.createdAt))])].sort().reverse()
+  const [month, setMonth] = useState(months[0])
+  const list = all.filter(s => monthOf(s.createdAt) === month).sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+  const avg = list.length ? Math.round(list.reduce((t, s) => t + s.progress, 0) / list.length) : 0
+  const withHw = list.filter(s => s.homework)
+  const done = withHw.filter(s => s.homeworkStatus === 'done').length
+
+  return (
+    <>
+      <div className="no-print"><Header title="Aylık Rapor" role={me?.role ?? 'teacher'} /></div>
+      <div className="content report">
+        <div className="no-print">
+          <label className="label" htmlFor="rs">Öğrenci</label>
+          <select id="rs" className="input" value={studentId} onChange={e => setStudentId(e.target.value)}>
+            {mine.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+          <label className="label" htmlFor="rm">Ay</label>
+          <select id="rm" className="input" value={month} onChange={e => setMonth(e.target.value)}>
+            {months.map(m => <option key={m} value={m}>{monthLabel(m)}</option>)}
+          </select>
+          <button className="btn btn-primary" disabled={!student} onClick={() => window.print()}>🖨️ Yazdır / PDF kaydet</button>
+        </div>
+
+        {student && (
+          <div className="card report-sheet">
+            <h2>{APP_NAME} · Gelişim Raporu</h2>
+            <p><strong>{student.name}</strong> · {student.age} yaş · {monthLabel(month)}</p>
+            <p>Öğretmen: {userById(student.teacherId)?.name ?? '—'}</p>
+            <p>Ders sayısı: <strong>{list.length}</strong> · Ortalama ilerleme: <strong>%{avg}</strong>{withHw.length > 0 && <> · Ev çalışması: <strong>{done}/{withHw.length}</strong> yapıldı</>}</p>
+            {list.length === 0 && <p>Bu ay için kayıt yok.</p>}
+            {list.map(s => (
+              <div key={s.id} className="report-row">
+                <strong>{fmtDate(s.createdAt)}</strong> · {s.modules.map(m => m.name).join(' + ')} · %{s.progress}
+                {s.developmentNote && <div>Gelişim: {s.developmentNote}</div>}
+                {s.lessonNote && <div>Not: {s.lessonNote}</div>}
+                {s.homework && <div>Ev çalışması: {s.homework}{s.homeworkStatus ? (s.homeworkStatus === 'done' ? ' (yapıldı)' : ' (yapılamadı)') : ''}</div>}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </>
+  )
+}

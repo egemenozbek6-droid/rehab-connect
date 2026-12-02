@@ -20,7 +20,7 @@ function ChildPicker({ children, value, onChange }: { children: { id: string; na
 }
 
 export function ParentHome({ go }: { go: (tab: 'sessions' | 'messages') => void }) {
-  const { me, sessions, media, userById, unreadCount } = useStore()
+  const { me, sessions, media, userById, unreadCount, setHomeworkStatus } = useStore()
   const { children, child, setSelected } = useChild()
   if (!me) return null
 
@@ -54,6 +54,10 @@ export function ParentHome({ go }: { go: (tab: 'sessions' | 'messages') => void 
           <div className="card big-homework">
             <div className="card-title">🏠 Evde yapılacak</div>
             <p className="big-text">{latest.homework}</p>
+            <div className="big-actions">
+              <button className={'btn big-btn ' + (latest.homeworkStatus === 'done' ? 'btn-primary' : 'btn-outline')} onClick={() => void setHomeworkStatus(latest.id, 'done')}>✅ Yaptık</button>
+              <button className={'btn big-btn ' + (latest.homeworkStatus === 'not_done' ? 'btn-primary' : 'btn-outline')} onClick={() => void setHomeworkStatus(latest.id, 'not_done')}>⏳ Yapamadık</button>
+            </div>
           </div>
         )}
 

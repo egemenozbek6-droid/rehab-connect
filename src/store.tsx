@@ -37,6 +37,7 @@ type Store = {
   login: (email: string, password: string) => Promise<void>
   logout: () => Promise<void>
   addSession: (input: SessionInput) => Promise<Session>
+  setHomeworkStatus: (sessionId: string, status: 'done' | 'not_done') => Promise<void>
   sendMessage: (input: { studentId: string; text: string; files: Prepared[] }) => Promise<void>
   markThreadRead: (studentId: string) => Promise<void>
   announce: (text: string) => Promise<void>
@@ -280,6 +281,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       await log('seans', 'Seans kaydedildi', `${student.name} · ${input.modules.map(m => m.name).join(', ')}`)
       if (files.length) await log('medya', 'Medya veliye gönderildi', `${student.name} · ${files.length} dosya (${files.map(f => f.name).join(', ').slice(0, 80)})`)
       return session
+    },
+
+    setHomeworkStatus: async (sessionId, status) => {
+      const user = requireMe()
+      const { students: allStudents, sessions: allSessions } = latest.current
+      const session = allSessions.find(s => s.id === sessionId)
+      const student = allStudents.find(s => s.id === session?.studentId)
+      if (!session || user.role !== 'parent' || student?.parentId !== user.id) throw new Error('Bu işlem için yetkiniz yok.')
+      const updated: Session = { ...session, homeworkStatus: status }
+      await idb.put('sessions', updated)
+      setSessions(list => list.map(s => (s.id === sessionId ? updated : s)))
+      await log('seans', status === 'done' ? 'Ev çalışması yapıldı' : 'Ev çalışması yapılamadı', student.name)
     },
 
     sendMessage: async ({ studentId, text, files }) => {

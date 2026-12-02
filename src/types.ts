@@ -31,6 +31,7 @@ export type Session = {
   homework: string
   developmentNote: string
   lessonNote: string
+  homeworkStatus?: 'done' | 'not_done'
   createdAt: string
   archived?: boolean
 }

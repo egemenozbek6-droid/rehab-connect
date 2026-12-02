@@ -209,3 +209,9 @@ textarea.input { resize: vertical; font-family: inherit; }
 .big-btn{min-height:60px;font-size:19px;font-weight:700;border-radius:16px}
 .big-text{font-size:19px;line-height:1.5;margin:8px 0 0}
 .bottom-nav .nav-item{font-size:13px}
+.report-row{border-top:1px solid #e2e8f0;padding:10px 0;font-size:14px;line-height:1.5}
+@media print{
+  .no-print,.bottom-nav,.status-bar{display:none!important}
+  body,html{background:#fff!important}
+  .report-sheet{box-shadow:none!important;border:none!important}
+}

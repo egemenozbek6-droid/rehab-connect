@@ -8,10 +8,11 @@ import { AdminAudit, AdminGallery, AdminHome, AdminManage } from './screens/Admi
 import { LoginScreen } from './screens/Login'
 import { MessagesScreen } from './screens/Messages'
 import { ParentHome, ParentSessions } from './screens/Parent'
+import { ReportScreen } from './screens/Report'
 import { ProfileScreen } from './screens/Profile'
 import { TeacherHome, TeacherSession } from './screens/Teacher'
 
-type Tab = 'home' | 'sessions' | 'session' | 'messages' | 'gallery' | 'manage' | 'audit' | 'profile'
+type Tab = 'report' | 'home' | 'sessions' | 'session' | 'messages' | 'gallery' | 'manage' | 'audit' | 'profile'
 
 function Clock() {
   const [now, setNow] = useState(() => new Date())
@@ -58,6 +59,7 @@ function Shell() {
         ? [
             { tab: 'home', icon: '🏠', label: 'Ana Sayfa' },
             { tab: 'session', icon: '➕', label: 'Seans Gir' },
+            { tab: 'report', icon: '📄', label: 'Rapor' },
             { tab: 'messages', icon: '💬', label: 'Mesajlar', badge: unreadCount() },
             { tab: 'profile', icon: '👤', label: 'Profil' },
           ]
@@ -66,6 +68,7 @@ function Shell() {
             { tab: 'messages', icon: '💬', label: 'Konuşmalar', badge: unreadCount() },
             { tab: 'gallery', icon: '🖼️', label: 'Medya' },
             { tab: 'manage', icon: '🛠️', label: 'Yönetim' },
+            { tab: 'report', icon: '📄', label: 'Rapor' },
             { tab: 'profile', icon: '👤', label: 'Profil' },
           ]
 
@@ -85,6 +88,7 @@ function Shell() {
       {me.role === 'admin' && tab === 'manage' && <AdminManage />}
       {me.role === 'admin' && tab === 'audit' && <AdminAudit onBack={() => open('home')} />}
       {tab === 'messages' && <MessagesScreen key={focusStudent ?? 'all'} focusStudentId={focusStudent} />}
+      {tab === 'report' && me.role !== 'parent' && <ReportScreen />}
       {tab === 'profile' && <ProfileScreen />}
 
       <nav className="bottom-nav" aria-label="Ana menü">
