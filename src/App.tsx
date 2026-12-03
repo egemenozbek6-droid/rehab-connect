@@ -5,6 +5,7 @@ import { APP_NAME } from './lib/brand'
 import { StoreProvider, useStore } from './store'
 import { ToastHost } from './components/ToastHost'
 import { AdminAudit, AdminGallery, AdminHome, AdminManage } from './screens/Admin'
+import { ArchiveScreen } from './screens/Archive'
 import { LoginScreen } from './screens/Login'
 import { MessagesScreen } from './screens/Messages'
 import { ParentHome, ParentSessions } from './screens/Parent'
@@ -12,7 +13,7 @@ import { ReportScreen } from './screens/Report'
 import { ProfileScreen } from './screens/Profile'
 import { TeacherHome, TeacherSession } from './screens/Teacher'
 
-type Tab = 'report' | 'home' | 'sessions' | 'session' | 'messages' | 'gallery' | 'manage' | 'audit' | 'profile'
+type Tab = 'archive' | 'report' | 'home' | 'sessions' | 'session' | 'messages' | 'gallery' | 'manage' | 'audit' | 'profile'
 
 function Clock() {
   const [now, setNow] = useState(() => new Date())
@@ -28,7 +29,6 @@ function Shell() {
   const [tab, setTab] = useState<Tab>('home')
   const [focusStudent, setFocusStudent] = useState<string | null>(null)
 
-  // Çıkış / giriş sonrası ana sayfaya dön
   const meId = me?.id
   useEffect(() => {
     setTab('home')
@@ -55,6 +55,13 @@ function Shell() {
           { tab: 'messages', icon: '💬', label: 'Öğretmene Yaz', badge: unreadCount() },
           { tab: 'profile', icon: '👤', label: 'Profil' },
         ]
+      : me.role === 'counselor'
+        ? [
+            { tab: 'home', icon: '🗂️', label: 'Öğrenciler' },
+            { tab: 'messages', icon: '💬', label: 'Mesajlar', badge: unreadCount() },
+            { tab: 'report', icon: '📄', label: 'Rapor' },
+            { tab: 'profile', icon: '👤', label: 'Profil' },
+          ]
       : me.role === 'teacher'
         ? [
             { tab: 'home', icon: '🏠', label: 'Ana Sayfa' },
@@ -66,7 +73,7 @@ function Shell() {
         : [
             { tab: 'home', icon: '🏠', label: 'Panel' },
             { tab: 'messages', icon: '💬', label: 'Konuşmalar', badge: unreadCount() },
-            { tab: 'gallery', icon: '🖼️', label: 'Medya' },
+            { tab: 'archive', icon: '🗂️', label: 'Arşiv' },
             { tab: 'manage', icon: '🛠️', label: 'Yönetim' },
             { tab: 'report', icon: '📄', label: 'Rapor' },
             { tab: 'profile', icon: '👤', label: 'Profil' },
@@ -87,6 +94,8 @@ function Shell() {
       {me.role === 'admin' && tab === 'gallery' && <AdminGallery />}
       {me.role === 'admin' && tab === 'manage' && <AdminManage />}
       {me.role === 'admin' && tab === 'audit' && <AdminAudit onBack={() => open('home')} />}
+      {me.role === 'counselor' && tab === 'home' && <ArchiveScreen />}
+      {me.role === 'admin' && tab === 'archive' && <ArchiveScreen />}
       {tab === 'messages' && <MessagesScreen key={focusStudent ?? 'all'} focusStudentId={focusStudent} />}
       {tab === 'report' && me.role !== 'parent' && <ReportScreen />}
       {tab === 'profile' && <ProfileScreen />}
