@@ -1,0 +1,108 @@
+export type Role = 'admin' | 'teacher' | 'parent' | 'counselor'
+
+export type User = {
+  id: string
+  role: Role
+  name: string
+  email: string
+  phone?: string
+  title?: string
+  passwordHash: string
+  archived?: boolean
+}
+
+export type Student = {
+  id: string
+  name: string
+  age: number
+  parentId: string
+  teacherId: string
+  teacherIds?: string[]
+  archived?: boolean
+}
+
+export type ModulePick = { category: string; name: string }
+
+export type Session = {
+  id: string
+  studentId: string
+  teacherId: string
+  modules: ModulePick[]
+  progress: number
+  homework: string
+  developmentNote: string
+  lessonNote: string
+  homeworkStatus?: 'done' | 'not_done'
+  createdAt: string
+  archived?: boolean
+}
+
+export type Message = {
+  id: string
+  studentId: string
+  senderId: string
+  senderName: string
+  senderRole: Role
+  text: string
+  createdAt: string
+  readBy: string[]
+  mediaIds: string[]
+  sessionId?: string
+  channel?: 'staff'
+  archived?: boolean
+}
+
+export type Media = {
+  id: string
+  studentId: string
+  senderId: string
+  senderName: string
+  kind: 'image' | 'video'
+  name: string
+  mime: string
+  size: number
+  width?: number
+  height?: number
+  duration?: number
+  hasThumb: boolean
+  caption: string
+  sessionId?: string
+  messageId?: string
+  createdAt: string
+  archived?: boolean
+}
+
+export type Announcement = {
+  id: string
+  text: string
+  authorName: string
+  createdAt: string
+}
+
+export type AuditCategory = 'giris' | 'mesaj' | 'seans' | 'medya' | 'yonetim'
+
+export type AuditEntry = {
+  id: string
+  at: string
+  actorId: string
+  actorName: string
+  actorRole: Role | 'system'
+  category: AuditCategory
+  action: string
+  detail: string
+}
+
+export type BlobRecord = { id: string; blob: Blob }
+
+export type Prepared = {
+  kind: 'image' | 'video'
+  blob: Blob
+  thumb: Blob | null
+  name: string
+  mime: string
+  size: number
+  width?: number
+  height?: number
+  duration?: number
+  previewUrl: string
+}

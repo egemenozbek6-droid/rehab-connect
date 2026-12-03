@@ -1,0 +1,173 @@
+import { teachersOf } from '../lib/access'
+import { useState } from 'react'
+import { useStore } from '../store'
+import { AttachmentPicker } from '../components/MediaViews'
+import { Avatar, Empty, Header } from '../components/ui'
+import { MAX_MODULES_PER_SESSION, MONTHLY_SESSION_LIMIT } from '../lib/dates'
+import { moduleCatalog } from '../lib/catalog'
+import { useAttachments } from '../lib/useAttachments'
+import { useToast } from '../lib/toastContext'
+import type { ModulePick } from '../types'
+import { Announcements } from './Messages'
+
+export function TeacherHome({ onSession, onMessage }: { onSession: (studentId: string) => void; onMessage: (studentId: string) => void }) {
+  const { me, students, sessions, monthlyCount, unreadCount, userById } = useStore()
+  if (!me) return null
+  const mine = students.filter(s => !s.archived && teachersOf(s).includes(me.id))
+  return (
+    <>
+      <Header title="Öğretmen Paneli" role="teacher" />
+      <div className="content">
+        <Announcements />
+        <h3 className="section-heading">Öğrencilerim ({mine.length})</h3>
+        {mine.length === 0 && <Empty icon="🧒" title="Size atanmış öğrenci yok" hint="Yönetici öğrenci atadığında burada görünür." />}
+        {mine.map(student => {
+          const count = monthlyCount(student.id)
+          const last = sessions.find(s => s.studentId === student.id)
+          const unread = unreadCount(student.id)
+          return (
+            <div className="card" key={student.id}>
+              <div className="student-row">
+                <Avatar name={student.name} />
+                <div className="student-row-main">
+                  <div className="card-title">{student.name}</div>
+                  <div className="card-sub">{student.age} yaş · Veli: {userById(student.parentId)?.name ?? '—'}</div>
+                </div>
+                <span className={'badge ' + (count >= MONTHLY_SESSION_LIMIT ? 'badge-orange' : 'badge-blue')}>{count}/{MONTHLY_SESSION_LIMIT}</span>
+              </div>
+              <div className="card-sub">{last ? `Son seans: ${new Date(last.createdAt).toLocaleDateString('tr-TR')}` : 'Henüz seans girilmedi'}</div>
+              <div className="btn-row" style={{ marginTop: 10 }}>
+                <button className="btn btn-primary btn-sm" disabled={count >= MONTHLY_SESSION_LIMIT} onClick={() => onSession(student.id)}>Seans gir</button>
+                <button className="btn btn-outline btn-sm" onClick={() => onMessage(student.id)}>Mesaj{unread > 0 ? ` (${unread})` : ''}</button>
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </>
+  )
+}
+
+export function TeacherSession({ initialStudentId }: { initialStudentId: string | null }) {
+  const { me, students, monthlyCount, addSession } = useStore()
+  const toast = useToast()
+  const mine = students.filter(s => !s.archived && teachersOf(s).includes(me?.id ?? ''))
+  const [studentId, setStudentId] = useState(initialStudentId && mine.some(s => s.id === initialStudentId) ? initialStudentId : (mine[0]?.id ?? ''))
+  const [category, setCategory] = useState(moduleCatalog[0].category)
+  const [picked, setPicked] = useState<ModulePick[]>([])
+  const [progress, setProgress] = useState(70)
+  const [developmentNote, setDevelopmentNote] = useState('')
+  const [homework, setHomework] = useState('')
+  const [lessonNote, setLessonNote] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [warning, setWarning] = useState('')
+  const attachments = useAttachments()
+
+  if (!me) return null
+  if (mine.length === 0) {
+    return (
+      <>
+        <Header title="Seans Girişi" role="teacher" />
+        <div className="content"><Empty icon="🧒" title="Size atanmış öğrenci yok" hint="Yönetici öğrenci atadığında seans girebilirsiniz." /></div>
+      </>
+    )
+  }
+
+  const used = studentId ? monthlyCount(studentId) : 0
+  const limitReached = used >= MONTHLY_SESSION_LIMIT
+  const isPicked = (name: string) => picked.some(p => p.category === category && p.name === name)
+
+  const toggle = (name: string, checked: boolean) => {
+    setWarning('')
+    if (!checked) {
+      setPicked(list => list.filter(p => !(p.category === category && p.name === name)))
+      return
+    }
+    if (picked.length >= MAX_MODULES_PER_SESSION) {
+      setWarning(`Bir seansta en fazla ${MAX_MODULES_PER_SESSION} modül seçebilirsiniz.`)
+      return
+    }
+    setPicked(list => [...list, { category, name }])
+  }
+
+  const save = async () => {
+    setSaving(true)
+    try {
+      await addSession({ studentId, modules: picked, progress, homework, developmentNote, lessonNote, files: attachments.items })
+      const name = students.find(s => s.id === studentId)?.name ?? 'Öğrenci'
+      toast(`${name} için seans kaydedildi, veliye bildirildi.`)
+      setPicked([])
+      setHomework('')
+      setLessonNote('')
+      setDevelopmentNote('')
+      attachments.clear()
+    } catch (error) {
+      toast(error instanceof Error ? error.message : 'Seans kaydedilemedi.', 'error')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <>
+      <Header title="Seans Girişi" role="teacher" />
+      <div className="content">
+        <div className="session-limit" role="note">
+          <strong>Aylık seans sınırı</strong>
+          <span>Bu ay {used}/{MONTHLY_SESSION_LIMIT} seans. Ayda en fazla {MONTHLY_SESSION_LIMIT} seans alınabilir; minimum seans zorunluluğu yoktur.</span>
+        </div>
+        <div className="card">
+          <label className="label" htmlFor="student">Öğrenci</label>
+          <select id="student" className="input" value={studentId} onChange={event => setStudentId(event.target.value)}>
+            {mine.map(student => <option key={student.id} value={student.id}>{student.name}</option>)}
+          </select>
+
+          <label className="label" htmlFor="module-category">Kategori</label>
+          <select id="module-category" className="input" value={category} onChange={event => setCategory(event.target.value)}>
+            {moduleCatalog.map(group => <option key={group.category}>{group.category}</option>)}
+          </select>
+
+          <div className="module-picker-heading">
+            <span className="label">Alt modüller</span>
+            <span className="selection-count">{picked.length} / {MAX_MODULES_PER_SESSION} seçili</span>
+          </div>
+          <div className="module-options">
+            {moduleCatalog.find(group => group.category === category)?.modules.map(name => (
+              <label className={'module-option ' + (isPicked(name) ? 'is-selected' : '')} key={name}>
+                <input type="checkbox" checked={isPicked(name)} onChange={event => toggle(name, event.target.checked)} />
+                <span>{name}</span>
+              </label>
+            ))}
+          </div>
+          {warning && <p className="form-warning" role="alert">{warning}</p>}
+          {picked.length > 0 && (
+            <div className="selected-module-list">
+              <span>Bu seansta işlenecekler</span>
+              {picked.map(p => <span className="selected-module" key={p.category + p.name}>{p.name}</span>)}
+            </div>
+          )}
+
+          <label className="label" htmlFor="progress">İlerleme: %{progress}</label>
+          <input id="progress" className="range" type="range" min={0} max={100} step={5} value={progress} onChange={event => setProgress(Number(event.target.value))} />
+
+          <label className="label" htmlFor="dev-note">Gelişim notu</label>
+          <textarea id="dev-note" className="input" rows={3} placeholder="Bugün neler yaptık, nasıl ilerledi…" value={developmentNote} onChange={event => setDevelopmentNote(event.target.value)} />
+
+          <label className="label" htmlFor="homework">Ev çalışması</label>
+          <textarea id="homework" className="input" rows={2} placeholder="Evde yapılacak çalışma…" value={homework} onChange={event => setHomework(event.target.value)} />
+
+          <label className="label" htmlFor="lesson-note">Seans notu (veliyle paylaşılır)</label>
+          <textarea id="lesson-note" className="input" rows={3} placeholder="Seansa dair serbest not…" value={lessonNote} onChange={event => setLessonNote(event.target.value)} />
+
+          <span className="label">Fotoğraf / video</span>
+          <AttachmentPicker items={attachments.items} busy={attachments.busy} errors={attachments.errors} onAdd={attachments.add} onRemove={attachments.remove} />
+
+          {limitReached && <p className="form-warning" role="alert">Bu öğrenci bu ay {MONTHLY_SESSION_LIMIT} seans sınırına ulaştı.</p>}
+          <button className="btn btn-primary" style={{ marginTop: 12 }} disabled={saving || attachments.busy || picked.length === 0 || limitReached} onClick={save}>
+            {saving ? 'Kaydediliyor…' : 'Kaydet ve veliye bildir'}
+          </button>
+        </div>
+      </div>
+    </>
+  )
+}
