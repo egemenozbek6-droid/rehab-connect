@@ -2,7 +2,7 @@ import { APP_SHORT } from '../lib/brand'
 import { useEffect, type ReactNode } from 'react'
 import type { Role } from '../types'
 
-const roleLabel: Record<Role, string> = { parent: 'Veli', teacher: 'Öğretmen', admin: 'Yönetici' }
+const roleLabel: Record<Role, string> = { parent: 'Veli', teacher: 'Öğretmen', admin: 'Yönetici', counselor: 'Rehber' }
 export const roleName = (role: Role | 'system') => (role === 'system' ? 'Sistem' : roleLabel[role])
 
 export function Header({ title, role, onBack }: { title: string; role: Role; onBack?: () => void }) {
