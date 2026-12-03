@@ -215,3 +215,10 @@ textarea.input { resize: vertical; font-family: inherit; }
   body,html{background:#fff!important}
   .report-sheet{box-shadow:none!important;border:none!important}
 }
+
+/* Geniş ekran (müdür/rehber masaüstü): telefon çerçevesi yerine ortalanmış geniş sütun */
+@media (min-width: 900px){
+  body{padding:0;display:block}
+  #root{max-width:1000px;height:100dvh;min-height:0;border-radius:0;box-shadow:none;margin:0 auto}
+  .status-bar{display:none}
+}

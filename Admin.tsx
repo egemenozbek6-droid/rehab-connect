@@ -175,6 +175,7 @@ export function AdminManage() {
   const { users, students, monthlyCount, setArchived, userById } = useStore()
   const toast = useToast()
   const [tab, setTab] = useState<ManageTab>('students')
+  const [limit, setLimit] = useState(50)
   const [q, setQ] = useState('')
   const [form, setForm] = useState<{ kind: ManageTab; id?: string } | null>(null)
 
@@ -193,7 +194,8 @@ export function AdminManage() {
   const teachers = users.filter(u => u.role === 'teacher' && (!term || norm(`${u.name} ${u.title ?? ''}`).includes(term)))
   const counselors = users.filter(u => u.role === 'counselor' && (!term || norm(u.name).includes(term)))
   const parents = users.filter(u => u.role === 'parent' && (!term || norm(u.name).includes(term)))
-  const filteredStudents = students.filter(s => !term || norm(`${s.name} ${userById(s.parentId)?.name ?? ''}`).includes(term))
+  const allFiltered = students.filter(s => !term || norm(`${s.name} ${userById(s.parentId)?.name ?? ''}`).includes(term))
+  const filteredStudents = allFiltered.slice(0, limit)
 
   const addButtonLabel = {
     students: 'Yeni öğrenci',
@@ -221,6 +223,7 @@ export function AdminManage() {
           + {addButtonLabel}
         </button>
 
+        {tab === 'students' && allFiltered.length > limit && <button className="btn btn-outline" onClick={() => setLimit(l => l + 50)}>İlk {limit} öğrenci gösteriliyor · {allFiltered.length - limit} tane daha göster (ya da aramayı kullanın)</button>}
         {tab === 'students' && filteredStudents.map(student => {
           const allTeachers = teachersOf(student).map(id => userById(id)?.name).filter(Boolean).join(', ') || '—'
           return (

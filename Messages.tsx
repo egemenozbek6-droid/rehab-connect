@@ -28,7 +28,8 @@ export function Announcements() {
 }
 
 export function MessagesScreen({ focusStudentId }: { focusStudentId: string | null }) {
-  const { me, students, messages, unreadCount, userById } = useStore()
+  const { me, students, messages, userById } = useStore()
+  const [shown, setShown] = useState(50)
   const [openId, setOpenId] = useState<string | null>(focusStudentId)
   const [query, setQuery] = useState('')
   const [scope, setScope] = useState<'all' | 'unread' | 'staff'>('all')
@@ -36,13 +37,21 @@ export function MessagesScreen({ focusStudentId }: { focusStudentId: string | nu
 
   const list = useMemo(() => {
     const visible = me?.role === 'admin' ? students : students.filter(s => !s.archived)
+    // Tek geçişte grupla: 500 öğrenci x binlerce mesajda her satırda tüm mesajları taramak yavaşlatır.
+    const lastBy = new Map<string, Message>()
+    const staffSet = new Set<string>()
+    const unreadMap = new Map<string, number>()
+    for (const m of messages) {
+      if (m.channel === 'staff') staffSet.add(m.studentId)
+      if (me && m.senderId !== me.id && !m.readBy.includes(me.id)) unreadMap.set(m.studentId, (unreadMap.get(m.studentId) ?? 0) + 1)
+      if (me?.role !== 'admin' && m.archived) continue
+      const prev = lastBy.get(m.studentId)
+      if (!prev || m.createdAt >= prev.createdAt) lastBy.set(m.studentId, m)
+    }
     return visible
-      .map(student => {
-        const thread = messages.filter(m => m.studentId === student.id && (me?.role === 'admin' || !m.archived))
-        return { student, last: thread[thread.length - 1] }
-      })
+      .map(student => ({ student, last: lastBy.get(student.id), unread: unreadMap.get(student.id) ?? 0 }))
       .filter(({ student }) => teacherFilter === 'all' || teachersOf(student).includes(teacherFilter))
-      .filter(({ student }) => scope === 'all' || (scope === 'unread' ? unreadCount(student.id) > 0 : messages.some(m => m.studentId === student.id && m.channel === 'staff')))
+      .filter(({ student, unread }) => scope === 'all' || (scope === 'unread' ? unread > 0 : staffSet.has(student.id)))
       .filter(({ student }) => {
         if (!query.trim()) return true
         const teacherNames = teachersOf(student).map(id => userById(id)?.name ?? '').join(' ')
@@ -50,7 +59,7 @@ export function MessagesScreen({ focusStudentId }: { focusStudentId: string | nu
         return haystack.includes(query.trim().toLocaleLowerCase('tr-TR'))
       })
       .sort((a, b) => (b.last?.createdAt ?? '').localeCompare(a.last?.createdAt ?? ''))
-  }, [me, students, messages, query, scope, teacherFilter, unreadCount, userById])
+  }, [me, students, messages, query, scope, teacherFilter, userById])
 
   if (!me) return null
   const autoOpen = me.role === 'parent' && students.filter(s => !s.archived).length === 1 ? students.find(s => !s.archived)?.id ?? null : null
@@ -76,8 +85,7 @@ export function MessagesScreen({ focusStudentId }: { focusStudentId: string | nu
           <input className="input" type="search" placeholder="Öğrenci, veli veya öğretmen ara…" value={query} onChange={event => setQuery(event.target.value)} />
         )}
         {list.length === 0 && <Empty icon="💬" title="Konuşma bulunamadı" hint={me.role === 'admin' ? 'Aramayı değiştirin veya Yönetim sekmesinden öğrenci ekleyin.' : 'Size atanmış öğrenci olduğunda konuşmalar burada görünür.'} />}
-        {list.map(({ student, last }) => {
-          const unread = unreadCount(student.id)
+        {list.slice(0, shown).map(({ student, last, unread }) => {
           const teacherNames = teachersOf(student).map(id => userById(id)?.name).filter(Boolean).join(', ') || '—'
           return (
             <button className="thread-row" key={student.id} onClick={() => setOpenId(student.id)}>
@@ -100,6 +108,7 @@ export function MessagesScreen({ focusStudentId }: { focusStudentId: string | nu
             </button>
           )
         })}
+        {list.length > shown && <button className="btn btn-outline" onClick={() => setShown(n => n + 50)}>Daha fazla göster ({list.length - shown} konuşma daha)</button>}
       </div>
     </>
   )
