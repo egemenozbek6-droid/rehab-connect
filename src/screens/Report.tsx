@@ -3,6 +3,7 @@ import { useStore } from '../store'
 import { Header } from '../components/ui'
 import { fmtDate } from '../lib/dates'
 import { APP_NAME } from '../lib/brand'
+import { kindLabel } from '../lib/access'
 
 const monthOf = (iso: string) => {
   const d = new Date(iso)
@@ -44,6 +45,7 @@ export function ReportScreen() {
             <h2>{APP_NAME} · Gelişim Raporu</h2>
             <p><strong>{student.name}</strong> · {student.age} yaş · {monthLabel(month)}</p>
             <p>Öğretmen: {userById(student.teacherId)?.name ?? '—'}</p>
+            <p>Tür: {kindLabel(student)}</p>
             <p>Ders sayısı: <strong>{list.length}</strong> · Ortalama ilerleme: <strong>%{avg}</strong>{withHw.length > 0 && <> · Ev çalışması: <strong>{done}/{withHw.length}</strong> yapıldı</>}</p>
             {list.length === 0 && <p>Bu ay için kayıt yok.</p>}
             {list.map(s => (

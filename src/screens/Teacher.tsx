@@ -1,4 +1,4 @@
-import { teachersOf } from '../lib/access'
+import { isLimited, teachersOf } from '../lib/access'
 import { useState } from 'react'
 import { useStore } from '../store'
 import { AttachmentPicker } from '../components/MediaViews'
@@ -33,11 +33,13 @@ export function TeacherHome({ onSession, onMessage }: { onSession: (studentId: s
                   <div className="card-title">{student.name}</div>
                   <div className="card-sub">{student.age} yaş · Veli: {userById(student.parentId)?.name ?? '—'}</div>
                 </div>
-                <span className={'badge ' + (count >= MONTHLY_SESSION_LIMIT ? 'badge-orange' : 'badge-blue')}>{count}/{MONTHLY_SESSION_LIMIT}</span>
+                {isLimited(student)
+                  ? <span className={'badge ' + (count >= MONTHLY_SESSION_LIMIT ? 'badge-orange' : 'badge-blue')}>Resmi · {count}/{MONTHLY_SESSION_LIMIT}</span>
+                  : <span className="badge badge-green">Özel · {count} seans</span>}
               </div>
               <div className="card-sub">{last ? `Son seansınız: ${new Date(last.createdAt).toLocaleDateString('tr-TR')}` : 'Henüz seans girilmedi'}</div>
               <div className="btn-row" style={{ marginTop: 10 }}>
-                <button className="btn btn-primary btn-sm" disabled={count >= MONTHLY_SESSION_LIMIT} onClick={() => onSession(student.id)}>Seans gir</button>
+                <button className="btn btn-primary btn-sm" disabled={isLimited(student) && count >= MONTHLY_SESSION_LIMIT} onClick={() => onSession(student.id)}>Seans gir</button>
                 <button className="btn btn-outline btn-sm" onClick={() => onMessage(student.id)}>Mesaj{unread > 0 ? ` (${unread})` : ''}</button>
               </div>
             </div>

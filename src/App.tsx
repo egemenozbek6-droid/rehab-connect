@@ -90,7 +90,7 @@ function Shell() {
       {me.role === 'parent' && tab === 'sessions' && <ParentSessions />}
       {me.role === 'teacher' && tab === 'home' && <TeacherHome onSession={id => open('session', id)} onMessage={id => open('messages', id)} />}
       {me.role === 'teacher' && tab === 'session' && <TeacherSession initialStudentId={focusStudent} />}
-      {me.role === 'admin' && tab === 'home' && <AdminHome onAudit={() => open('audit')} onGallery={() => open('gallery')} />}
+      {me.role === 'admin' && tab === 'home' && <AdminHome onAudit={() => open('audit')} onGallery={() => open('gallery')} onGo={t => open(t)} />}
       {me.role === 'admin' && tab === 'gallery' && <AdminGallery />}
       {me.role === 'admin' && tab === 'manage' && <AdminManage />}
       {me.role === 'admin' && tab === 'audit' && <AdminAudit onBack={() => open('home')} />}

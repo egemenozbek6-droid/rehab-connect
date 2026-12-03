@@ -4,6 +4,7 @@ import { Lightbox, MediaThumb } from '../components/MediaViews'
 import { SessionCard } from '../components/SessionCard'
 import { Avatar, Empty, Field, Header, Segmented, Sheet, roleName } from '../components/ui'
 import { teachersOf } from '../lib/access'
+import { AttentionPanel } from './Attention'
 import { currentMonthKey, fmtDateTime, monthKeyOf } from '../lib/dates'
 import { storageEstimate } from '../lib/idb'
 import { formatSize } from '../lib/media'
@@ -12,8 +13,8 @@ import type { AuditCategory, Media, Student, User } from '../types'
 
 const categoryLabel: Record<AuditCategory, string> = { giris: 'Giriş', mesaj: 'Mesaj', seans: 'Seans', medya: 'Medya', yonetim: 'Yönetim' }
 
-export function AdminHome({ onAudit, onGallery }: { onAudit: () => void; onGallery: () => void }) {
-  const { users, students, sessions, media, audit, announce } = useStore()
+export function AdminHome({ onAudit, onGallery, onGo }: { onAudit: () => void; onGallery: () => void; onGo: (tab: 'archive' | 'messages' | 'manage' | 'report') => void }) {
+  const { me, users, students, sessions, media, audit, announce } = useStore()
   const toast = useToast()
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -55,44 +56,65 @@ export function AdminHome({ onAudit, onGallery }: { onAudit: () => void; onGalle
     }
   }
 
+  const today = new Date().toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' })
+  const maxCount = Math.max(1, ...teacherSummary.map(t => t.sessionCount))
+
   return (
     <>
       <Header title="Yönetici Paneli" role="admin" />
       <div className="content">
-        <div className="stat-grid">
-          <div className="stat"><strong>{stats.teachers}</strong><span>Öğretmen</span></div>
-          <div className="stat"><strong>{stats.parents}</strong><span>Veli</span></div>
-          <div className="stat"><strong>{stats.students}</strong><span>Öğrenci</span></div>
-          <div className="stat"><strong>{stats.sessionsThisMonth}</strong><span>Bu ay seans</span></div>
+        <div className="dash-hero">
+          <h2>Merhaba, {me?.name.split(' ')[0] ?? 'Müdür'} 👋</h2>
+          <p>{today} · Bu ay {stats.sessionsThisMonth} seans girildi</p>
         </div>
+
+        <div className="tiles">
+          <div className="tile tile-a"><span>👩‍🏫 Öğretmen</span><strong>{stats.teachers}</strong></div>
+          <div className="tile tile-b"><span>🧒 Öğrenci</span><strong>{stats.students}</strong></div>
+          <div className="tile tile-c"><span>👪 Veli</span><strong>{stats.parents}</strong></div>
+          <div className="tile tile-d"><span>📚 Bu ay seans</span><strong>{stats.sessionsThisMonth}</strong></div>
+        </div>
+
+        <div className="quick">
+          <button onClick={() => onGo('manage')}><span>➕</span>Yeni kayıt</button>
+          <button onClick={() => onGo('archive')}><span>🗂️</span>Arşiv</button>
+          <button onClick={() => onGo('messages')}><span>💬</span>Mesajlar</button>
+          <button onClick={() => onGo('report')}><span>📄</span>Rapor</button>
+        </div>
+
+        <AttentionPanel />
+
+        <h3 className="section-heading">👩‍🏫 Bu ay öğretmen seans özeti</h3>
+        <div className="card activity">
+          {teacherSummary.length === 0 && <p className="card-sub" style={{ padding: '8px 0' }}>Kayıtlı öğretmen yok.</p>}
+          {teacherSummary.map(({ teacher, studentCount, sessionCount }) => (
+            <div className="list-item" key={teacher.id} style={{ display: 'block' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: 14 }}>{teacher.name}</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{teacher.title ?? 'Öğretmen'} · {studentCount} öğrenci</div>
+                </div>
+                <span className="badge badge-blue" style={{ marginLeft: 'auto' }}>{sessionCount} seans</span>
+              </div>
+              <div className="bar"><i style={{ width: `${Math.round((sessionCount / maxCount) * 100)}%` }} /></div>
+            </div>
+          ))}
+        </div>
+
+        <details className="card">
+          <summary className="card-title">📢 Duyuru yayınla</summary>
+          <textarea className="input" rows={2} placeholder="Tüm veli ve öğretmenlere görünecek duyuru" value={text} onChange={event => setText(event.target.value)} />
+          <button className="btn btn-primary" disabled={busy || !text.trim()} onClick={send}>{busy ? 'Yayınlanıyor…' : 'Duyuruyu yayınla'}</button>
+        </details>
+
         <button className="audit-entry" onClick={onGallery}>
           <span className="audit-entry-icon">🖼️</span>
           <span><strong>Medya arşivi</strong><small>{stats.media} dosya · {formatSize(stats.mediaSize)}</small></span>
         </button>
 
-        <h3 className="section-heading">Bu ay öğretmen seans özeti</h3>
-        <div className="card activity">
-          {teacherSummary.length === 0 && <p className="card-sub" style={{ padding: '8px 0' }}>Kayıtlı öğretmen yok.</p>}
-          {teacherSummary.map(({ teacher, studentCount, sessionCount }) => (
-            <div className="list-item" key={teacher.id}>
-              <div>
-                <div style={{ fontWeight: 600, fontSize: 14 }}>{teacher.name}</div>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{teacher.title ?? 'Öğretmen'} · {studentCount} öğrenci</div>
-              </div>
-              <span className="badge badge-blue" style={{ marginLeft: 'auto' }}>{sessionCount} seans</span>
-            </div>
-          ))}
-        </div>
-
-        <h3 className="section-heading">Duyuru yayınla</h3>
-        <div className="card">
-          <textarea className="input" rows={2} placeholder="Tüm veli ve öğretmenlere görünecek duyuru…" value={text} onChange={event => setText(event.target.value)} />
-          <button className="btn btn-primary" disabled={busy || !text.trim()} onClick={send}>{busy ? 'Yayınlanıyor…' : 'Duyuruyu yayınla'}</button>
-        </div>
-
         <h3 className="section-heading">Son aktiviteler</h3>
         <div className="card activity">
-          {audit.filter(a => a.category !== 'giris').slice(0, 8).map(entry => (
+          {audit.filter(a => a.category !== 'giris').slice(0, 5).map(entry => (
             <div className="activity-row" key={entry.id}>
               <span className={'dot dot-' + entry.category} aria-hidden="true" />
               <div>
@@ -173,6 +195,7 @@ export function AdminManage() {
   const { users, students, monthlyCount, setArchived, userById } = useStore()
   const toast = useToast()
   const [tab, setTab] = useState<ManageTab>('students')
+  const [limit, setLimit] = useState(50)
   const [q, setQ] = useState('')
   const [form, setForm] = useState<{ kind: ManageTab; id?: string } | null>(null)
 
@@ -191,7 +214,8 @@ export function AdminManage() {
   const teachers = users.filter(u => u.role === 'teacher' && (!term || norm(`${u.name} ${u.title ?? ''}`).includes(term)))
   const counselors = users.filter(u => u.role === 'counselor' && (!term || norm(u.name).includes(term)))
   const parents = users.filter(u => u.role === 'parent' && (!term || norm(u.name).includes(term)))
-  const filteredStudents = students.filter(s => !term || norm(`${s.name} ${userById(s.parentId)?.name ?? ''}`).includes(term))
+  const allFiltered = students.filter(s => !term || norm(`${s.name} ${userById(s.parentId)?.name ?? ''}`).includes(term))
+  const filteredStudents = allFiltered.slice(0, limit)
 
   const addButtonLabel = {
     students: 'Yeni öğrenci',
@@ -219,6 +243,7 @@ export function AdminManage() {
           + {addButtonLabel}
         </button>
 
+        {tab === 'students' && allFiltered.length > limit && <button className="btn btn-outline" onClick={() => setLimit(l => l + 50)}>İlk {limit} öğrenci gösteriliyor · {allFiltered.length - limit} tane daha göster (ya da aramayı kullanın)</button>}
         {tab === 'students' && filteredStudents.map(student => {
           const allTeachers = teachersOf(student).map(id => userById(id)?.name).filter(Boolean).join(', ') || '—'
           return (
@@ -226,7 +251,7 @@ export function AdminManage() {
               <div className="student-row">
                 <Avatar name={student.name} />
                 <div className="student-row-main">
-                  <div className="card-title">{student.name} · {student.age} yaş</div>
+                  <div className="card-title">{student.name} · {student.age} yaş <span className={'badge ' + (student.kind === 'private' ? 'badge-green' : 'badge-blue')}>{student.kind === 'private' ? 'Özel' : 'Resmi'}</span></div>
                   <div className="card-sub">Veli: {userById(student.parentId)?.name ?? '—'}</div>
                   <div className="card-sub">Öğretmenler: {allTeachers}</div>
                   <div className="card-sub">Bu ay toplam {monthlyCount(student.id)} seans{student.archived ? ' · arşivli' : ''}</div>
@@ -355,6 +380,7 @@ function StudentForm({ existing, onClose }: { existing?: Student; onClose: () =>
   const [age, setAge] = useState(String(existing?.age ?? ''))
   const [parentId, setParentId] = useState(existing?.parentId ?? parents[0]?.id ?? '')
   const [teacherId, setTeacherId] = useState(existing?.teacherId ?? teachers[0]?.id ?? '')
+  const [kind, setKind] = useState<'official' | 'private'>(existing?.kind ?? 'official')
   const [teacherId2, setTeacherId2] = useState(existing?.teacherIds?.[0] ?? '')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -363,7 +389,7 @@ function StudentForm({ existing, onClose }: { existing?: Student; onClose: () =>
     setBusy(true)
     setError('')
     try {
-      await saveStudent({ id: existing?.id, name, age: Number(age), parentId, teacherId, teacherIds: teacherId2 ? [teacherId2] : [] })
+      await saveStudent({ id: existing?.id, name, age: Number(age), parentId, teacherId, teacherIds: teacherId2 ? [teacherId2] : [], kind })
       toast(existing ? 'Öğrenci güncellendi.' : 'Öğrenci eklendi.')
       onClose()
     } catch (e) {
@@ -388,6 +414,12 @@ function StudentForm({ existing, onClose }: { existing?: Student; onClose: () =>
         <select className="input" value={teacherId2} onChange={event => setTeacherId2(event.target.value)}>
           <option value="">— Yok —</option>
           {teachers.filter(t => t.id !== teacherId).map(t => <option key={t.id} value={t.id}>{t.name}{t.title ? ` · ${t.title}` : ''}</option>)}
+        </select>
+      </Field>
+      <Field label="Öğrenci türü">
+        <select className="input" value={kind} onChange={event => setKind(event.target.value as 'official' | 'private')}>
+          <option value="official">Resmi (RAM raporlu · ayda 8 seans sınırı)</option>
+          <option value="private">Özel (seans sınırı yok)</option>
         </select>
       </Field>
       {error && <p className="form-warning" role="alert">{error}</p>}

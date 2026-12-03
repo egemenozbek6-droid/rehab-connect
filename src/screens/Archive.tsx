@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { useStore } from '../store'
-import { Empty, Header } from '../components/ui'
+import { Empty, Header, Segmented } from '../components/ui'
 import { SessionCard } from '../components/SessionCard'
-import { teachersOf } from '../lib/access'
+import { isLimited, kindLabel, teachersOf } from '../lib/access'
+import { MONTHLY_SESSION_LIMIT, currentMonthKey, fmtDate, monthKeyOf } from '../lib/dates'
 
 /** Öğretmen → öğrenci → seans arşivi (yönetici ve rehber için). */
 export function ArchiveScreen() {
@@ -11,6 +12,7 @@ export function ArchiveScreen() {
   const [studentId, setStudentId] = useState<string | null>(null)
   const [branch, setBranch] = useState('all')
   const [q, setQ] = useState('')
+  const [kindFilter, setKindFilter] = useState<'all' | 'official' | 'private'>('all')
   if (!me) return null
 
   const norm = (t: string) => t.toLocaleLowerCase('tr-TR')
@@ -20,11 +22,25 @@ export function ArchiveScreen() {
 
   if (student) {
     const list = sessions.filter(s => s.studentId === student.id && !s.archived && (branch === 'all' || s.teacherId === branch)).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    const allOfStudent = sessions.filter(s => s.studentId === student.id && !s.archived).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    const hwTotal = allOfStudent.filter(s => s.homework).length
+    const hwDone = allOfStudent.filter(s => s.homeworkStatus === 'done').length
     return (
       <>
         <Header title={student.name} role={me.role} onBack={() => { setStudentId(null); setBranch('all') }} />
         <div className="content">
-          <div className="card"><div className="card-sub">Veli: {tName(student.parentId)}</div></div>
+          <div className="card">
+            <div className="card-sub">{kindLabel(student)} · Veli: {tName(student.parentId)}</div>
+            {teachersOf(student).map(id => {
+              const c = sessions.filter(x => x.studentId === student.id && x.teacherId === id && !x.archived && monthKeyOf(x.createdAt) === currentMonthKey()).length
+              return <div key={id} className="card-sub">{userById(id)?.title ?? 'Öğretmen'} · {tName(id)}: bu ay {c}{isLimited(student) ? `/${MONTHLY_SESSION_LIMIT}` : ''} seans</div>
+            })}
+            <div className="card-sub">Son seans: {allOfStudent[0] ? fmtDate(allOfStudent[0].createdAt) : 'yok'}</div>
+            {hwTotal > 0 && <div className="card-sub">Ev çalışması: {hwDone}/{hwTotal} yapıldı</div>}
+            {allOfStudent.filter(x => x.homework).slice(0, 5).map(x => (
+              <div key={x.id} className="card-sub">🏠 {fmtDate(x.createdAt)} · {x.homework.slice(0, 60)} — {x.homeworkStatus === 'done' ? '✅ Yapıldı' : x.homeworkStatus === 'not_done' ? '⏳ Yapılamadı' : 'veli yanıtı bekleniyor'}</div>
+            ))}
+          </div>
           <div className="chips">
             <button className={'btn ' + (branch === 'all' ? 'btn-primary' : 'btn-outline')} onClick={() => setBranch('all')}>Tümü</button>
             {teachersOf(student).map(id => (
@@ -39,12 +55,13 @@ export function ArchiveScreen() {
   }
 
   if (teacherId) {
-    const list = active.filter(s => teachersOf(s).includes(teacherId) && norm(s.name).includes(norm(q.trim())))
+    const list = active.filter(s => teachersOf(s).includes(teacherId) && norm(s.name).includes(norm(q.trim())) && (kindFilter === 'all' || (s.kind === 'private' ? 'private' : 'official') === kindFilter))
     return (
       <>
         <Header title={tName(teacherId)} role={me.role} onBack={() => { setTeacherId(null); setQ('') }} />
         <div className="content">
           <input className="input" placeholder="Öğrenci ara…" value={q} onChange={e => setQ(e.target.value)} />
+          <Segmented value={kindFilter} onChange={setKindFilter} options={[{ value: 'all', label: 'Hepsi' }, { value: 'official', label: 'Resmi' }, { value: 'private', label: 'Özel' }]} />
           {list.length === 0 && <Empty icon="🧒" title="Öğrenci yok" hint="Bu öğretmene bağlı öğrenci bulunamadı." />}
           {list.map(s => {
             const others = teachersOf(s).filter(id => id !== teacherId)
@@ -52,7 +69,7 @@ export function ArchiveScreen() {
             return (
               <div key={s.id} className="card row-card" role="button" tabIndex={0} onClick={() => { setStudentId(s.id); setBranch(teacherId) }} onKeyDown={e => e.key === 'Enter' && (setStudentId(s.id), setBranch(teacherId))}>
                 <div className="card-title">{s.name}</div>
-                <div className="card-sub">{count} seans · Veli: {tName(s.parentId)}</div>
+                <div className="card-sub">{kindLabel(s)} · {count} seans · Veli: {tName(s.parentId)}</div>
                 {others.length > 0 && <div className="card-sub">Diğer: {others.map(id => `${tName(id)} (${userById(id)?.title ?? 'öğretmen'})`).join(', ')}</div>}
               </div>
             )
@@ -69,7 +86,13 @@ export function ArchiveScreen() {
     <>
       <Header title="Öğretmenler" role={me.role} />
       <div className="content">
-        <input className="input" placeholder="Öğretmen veya branş ara…" value={q} onChange={e => setQ(e.target.value)} />
+        <input className="input" placeholder="Öğrenci, veli, öğretmen veya branş ara…" value={q} onChange={e => setQ(e.target.value)} />
+        {q.trim().length >= 2 && active.filter(s => norm(`${s.name} ${tName(s.parentId)}`).includes(norm(q.trim()))).slice(0, 8).map(s => (
+          <div key={s.id} className="card row-card" role="button" tabIndex={0} onClick={() => { setStudentId(s.id); setBranch('all') }} onKeyDown={e => e.key === 'Enter' && (setStudentId(s.id), setBranch('all'))}>
+            <div className="card-title">🧒 {s.name}</div>
+            <div className="card-sub">{kindLabel(s)} · Veli: {tName(s.parentId)} · {teachersOf(s).map(tName).join(', ')}</div>
+          </div>
+        ))}
         {teachers.length === 0 && <Empty icon="🗂️" title="Öğretmen bulunamadı" hint="Aramayı değiştirin." />}
         {teachers.map(id => (
           <div key={id} className="card row-card" role="button" tabIndex={0} onClick={() => { setTeacherId(id); setQ('') }} onKeyDown={e => e.key === 'Enter' && (setTeacherId(id), setQ(''))}>

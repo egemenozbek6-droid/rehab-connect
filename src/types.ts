@@ -18,6 +18,7 @@ export type Student = {
   parentId: string
   teacherId: string
   teacherIds?: string[]
+  kind?: 'official' | 'private'
   archived?: boolean
 }
 
@@ -49,6 +50,8 @@ export type Message = {
   mediaIds: string[]
   sessionId?: string
   channel?: 'staff'
+  /** Özel (yönetim) yazışmada karşı taraftaki öğretmen; öğretmenler birbirinin yazışmasını görmez. */
+  staffTeacherId?: string
   archived?: boolean
 }
 

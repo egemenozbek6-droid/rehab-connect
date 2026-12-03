@@ -50,7 +50,7 @@ export async function seedIfEmpty(): Promise<boolean> {
   const students: Student[] = [
     { id: 's1', name: 'Ali Demir', age: 7, parentId: 'u-p1', teacherId: 'u-t1', teacherIds: ['u-t2'] },
     { id: 's2', name: 'Zeynep Kara', age: 5, parentId: 'u-p2', teacherId: 'u-t2' },
-    { id: 's3', name: 'Efe Yıldız', age: 8, parentId: 'u-p3', teacherId: 'u-t1' },
+    { id: 's3', name: 'Efe Yıldız', age: 8, parentId: 'u-p3', teacherId: 'u-t1', kind: 'private' },
   ]
 
   const sessions: Session[] = [

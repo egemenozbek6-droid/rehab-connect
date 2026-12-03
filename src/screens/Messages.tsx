@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../store'
 import { AttachmentPicker, MediaStrip } from '../components/MediaViews'
 import { SessionCard } from '../components/SessionCard'
-import { teachersOf } from '../lib/access'
+import { staffPeerOf, teachersOf } from '../lib/access'
 import { Avatar, Empty, Header, Segmented, roleName } from '../components/ui'
 import { fmtDay, fmtTime } from '../lib/dates'
 import { useAttachments } from '../lib/useAttachments'
@@ -28,7 +28,8 @@ export function Announcements() {
 }
 
 export function MessagesScreen({ focusStudentId }: { focusStudentId: string | null }) {
-  const { me, students, messages, unreadCount, userById } = useStore()
+  const { me, students, messages, userById } = useStore()
+  const [shown, setShown] = useState(50)
   const [openId, setOpenId] = useState<string | null>(focusStudentId)
   const [query, setQuery] = useState('')
   const [scope, setScope] = useState<'all' | 'unread' | 'staff'>('all')
@@ -36,13 +37,21 @@ export function MessagesScreen({ focusStudentId }: { focusStudentId: string | nu
 
   const list = useMemo(() => {
     const visible = me?.role === 'admin' ? students : students.filter(s => !s.archived)
+    // Tek geçişte grupla: 500 öğrenci x binlerce mesajda her satırda tüm mesajları taramak yavaşlatır.
+    const lastBy = new Map<string, Message>()
+    const staffSet = new Set<string>()
+    const unreadMap = new Map<string, number>()
+    for (const m of messages) {
+      if (m.channel === 'staff') staffSet.add(m.studentId)
+      if (me && m.senderId !== me.id && !m.readBy.includes(me.id)) unreadMap.set(m.studentId, (unreadMap.get(m.studentId) ?? 0) + 1)
+      if (me?.role !== 'admin' && m.archived) continue
+      const prev = lastBy.get(m.studentId)
+      if (!prev || m.createdAt >= prev.createdAt) lastBy.set(m.studentId, m)
+    }
     return visible
-      .map(student => {
-        const thread = messages.filter(m => m.studentId === student.id && (me?.role === 'admin' || !m.archived))
-        return { student, last: thread[thread.length - 1] }
-      })
+      .map(student => ({ student, last: lastBy.get(student.id), unread: unreadMap.get(student.id) ?? 0 }))
       .filter(({ student }) => teacherFilter === 'all' || teachersOf(student).includes(teacherFilter))
-      .filter(({ student }) => scope === 'all' || (scope === 'unread' ? unreadCount(student.id) > 0 : messages.some(m => m.studentId === student.id && m.channel === 'staff')))
+      .filter(({ student, unread }) => scope === 'all' || (scope === 'unread' ? unread > 0 : staffSet.has(student.id)))
       .filter(({ student }) => {
         if (!query.trim()) return true
         const teacherNames = teachersOf(student).map(id => userById(id)?.name ?? '').join(' ')
@@ -50,7 +59,7 @@ export function MessagesScreen({ focusStudentId }: { focusStudentId: string | nu
         return haystack.includes(query.trim().toLocaleLowerCase('tr-TR'))
       })
       .sort((a, b) => (b.last?.createdAt ?? '').localeCompare(a.last?.createdAt ?? ''))
-  }, [me, students, messages, query, scope, teacherFilter, unreadCount, userById])
+  }, [me, students, messages, query, scope, teacherFilter, userById])
 
   if (!me) return null
   const autoOpen = me.role === 'parent' && students.filter(s => !s.archived).length === 1 ? students.find(s => !s.archived)?.id ?? null : null
@@ -76,8 +85,7 @@ export function MessagesScreen({ focusStudentId }: { focusStudentId: string | nu
           <input className="input" type="search" placeholder="Öğrenci, veli veya öğretmen ara…" value={query} onChange={event => setQuery(event.target.value)} />
         )}
         {list.length === 0 && <Empty icon="💬" title="Konuşma bulunamadı" hint={me.role === 'admin' ? 'Aramayı değiştirin veya Yönetim sekmesinden öğrenci ekleyin.' : 'Size atanmış öğrenci olduğunda konuşmalar burada görünür.'} />}
-        {list.map(({ student, last }) => {
-          const unread = unreadCount(student.id)
+        {list.slice(0, shown).map(({ student, last, unread }) => {
           const teacherNames = teachersOf(student).map(id => userById(id)?.name).filter(Boolean).join(', ') || '—'
           return (
             <button className="thread-row" key={student.id} onClick={() => setOpenId(student.id)}>
@@ -100,6 +108,7 @@ export function MessagesScreen({ focusStudentId }: { focusStudentId: string | nu
             </button>
           )
         })}
+        {list.length > shown && <button className="btn btn-outline" onClick={() => setShown(n => n + 50)}>Daha fazla göster ({list.length - shown} konuşma daha)</button>}
       </div>
     </>
   )
@@ -123,7 +132,15 @@ function ThreadView({ studentId, initialChannel = 'parent', onBack }: { studentI
   const attachments = useAttachments()
   const endRef = useRef<HTMLDivElement>(null)
 
-  const thread = useMemo(() => messages.filter(m => m.studentId === studentId && (m.channel === 'staff') === (channel === 'staff')), [messages, studentId, channel])
+  const teacherIds = student ? teachersOf(student) : []
+  const [peerPick, setPeerPick] = useState<string | null>(null)
+  // Özel yazışmada karşı taraf: öğretmen kendisi, müdür ise seçtiği öğretmen.
+  const peerId = me?.role === 'teacher' ? me.id : (peerPick && teacherIds.includes(peerPick) ? peerPick : teacherIds[0])
+
+  const thread = useMemo(
+    () => messages.filter(m => m.studentId === studentId && (channel === 'staff' ? m.channel === 'staff' && staffPeerOf(m, student) === peerId : m.channel !== 'staff')),
+    [messages, studentId, channel, peerId, student],
+  )
   const unreadInChannel = unreadCount(studentId, channel)
   const unreadParent = unreadCount(studentId, 'parent')
   const unreadStaff = unreadCount(studentId, 'staff')
@@ -140,14 +157,14 @@ function ThreadView({ studentId, initialChannel = 'parent', onBack }: { studentI
 
   if (!me || !student) return null
   const isAdmin = me.role === 'admin'
-  const canWrite = !student.archived && me.role !== 'counselor'
+  const canWrite = !student.archived
   const isStaff = me.role === 'admin' || me.role === 'teacher'
 
   const send = async () => {
     if (sending || attachments.busy) return
     setSending(true)
     try {
-      await sendMessage({ studentId, text, files: attachments.items, channel: channel === 'staff' ? 'staff' : undefined })
+      await sendMessage({ studentId, text, files: attachments.items, channel: channel === 'staff' ? 'staff' : undefined, staffTeacherId: channel === 'staff' && isAdmin ? peerId : undefined })
       setText('')
       attachments.clear()
     } catch (error) {
@@ -174,6 +191,9 @@ function ThreadView({ studentId, initialChannel = 'parent', onBack }: { studentI
             { value: 'staff', label: `🔒 Yönetim ile${unreadStaff > 0 ? ` (${unreadStaff})` : ''}` },
           ]}
         />
+      )}
+      {isAdmin && channel === 'staff' && teacherIds.length > 1 && (
+        <Segmented value={peerId ?? ''} onChange={setPeerPick} options={teacherIds.map(id => ({ value: id, label: userById(id)?.name.split(' ')[0] ?? '—' }))} />
       )}
       <div className="thread-wrap">
         <div className="thread" aria-live="polite">

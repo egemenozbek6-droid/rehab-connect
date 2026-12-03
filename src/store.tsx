@@ -1,4 +1,4 @@
-import { teachersOf } from './lib/access'
+import { isLimited, staffPeerOf, teachersOf } from './lib/access'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { hashPassword, uid } from './lib/crypto'
 import { MAX_MODULES_PER_SESSION, MONTHLY_SESSION_LIMIT, currentMonthKey, monthKeyOf } from './lib/dates'
@@ -18,7 +18,7 @@ export type SessionInput = {
   files: Prepared[]
 }
 export type UserInput = { id?: string; role: Exclude<Role, 'admin'>; name: string; email: string; phone?: string; title?: string; password?: string }
-export type StudentInput = { id?: string; name: string; age: number; parentId: string; teacherId: string; teacherIds?: string[] }
+export type StudentInput = { id?: string; name: string; age: number; parentId: string; teacherId: string; teacherIds?: string[]; kind?: 'official' | 'private' }
 export type ArchiveKind = 'user' | 'student' | 'session' | 'media' | 'message'
 
 type Store = {
@@ -39,7 +39,7 @@ type Store = {
   logout: () => Promise<void>
   addSession: (input: SessionInput) => Promise<Session>
   setHomeworkStatus: (sessionId: string, status: 'done' | 'not_done') => Promise<void>
-  sendMessage: (input: { studentId: string; text: string; files: Prepared[]; channel?: 'staff' }) => Promise<void>
+  sendMessage: (input: { studentId: string; text: string; files: Prepared[]; channel?: 'staff'; staffTeacherId?: string }) => Promise<void>
   markThreadRead: (studentId: string, channel?: 'parent' | 'staff') => Promise<void>
   announce: (text: string) => Promise<void>
   saveUser: (input: UserInput) => Promise<void>
@@ -258,7 +258,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const used = allSessions.filter(
         s => s.studentId === student.id && s.teacherId === user.id && !s.archived && monthKeyOf(s.createdAt) === currentMonthKey()
       ).length
-      if (used >= MONTHLY_SESSION_LIMIT) throw new Error(`${student.name} bu ay sizin branşınızda ${MONTHLY_SESSION_LIMIT} seans sınırına ulaştı.`)
+      if (isLimited(student) && used >= MONTHLY_SESSION_LIMIT) throw new Error(`${student.name} bu ay sizin branşınızda ${MONTHLY_SESSION_LIMIT} seans sınırına ulaştı.`)
 
       const sessionId = uid('se')
       const messageId = uid('m')
@@ -302,20 +302,42 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const session = allSessions.find(s => s.id === sessionId)
       const student = allStudents.find(s => s.id === session?.studentId)
       if (!session || user.role !== 'parent' || student?.parentId !== user.id) throw new Error('Bu işlem için yetkiniz yok.')
+      const changed = session.homeworkStatus !== status
       const updated: Session = { ...session, homeworkStatus: status }
       await idb.put('sessions', updated)
       setSessions(list => list.map(s => (s.id === sessionId ? updated : s)))
+      if (changed) {
+        // Veli bildirimi: konuşmaya otomatik mesaj düşer; ilgili öğretmen, yönetici ve rehber okunmamış olarak görür.
+        const note: Message = {
+          id: uid('m'),
+          studentId: student.id,
+          senderId: user.id,
+          senderName: user.name,
+          senderRole: 'parent',
+          text: `${status === 'done' ? '✅ Ev çalışması yapıldı' : '⏳ Ev çalışması yapılamadı'}: ${session.homework.slice(0, 120)}`,
+          createdAt: new Date().toISOString(),
+          readBy: [user.id],
+          mediaIds: [],
+        }
+        await idb.put('messages', note)
+        setMessages(list => [...list, note])
+      }
       await log('seans', status === 'done' ? 'Ev çalışması yapıldı' : 'Ev çalışması yapılamadı', student.name)
     },
 
-    sendMessage: async ({ studentId, text, files, channel }) => {
+    sendMessage: async ({ studentId, text, files, channel, staffTeacherId }) => {
       const user = requireMe()
-      if (user.role === 'counselor') throw new Error('Rehber hesabı mesajları sadece görüntüleyebilir.')
       if (channel === 'staff' && user.role !== 'admin' && user.role !== 'teacher') throw new Error('Bu yazışmaya erişim yetkiniz yok.')
       const student = latest.current.students.find(s => s.id === studentId)
       if (!canAccessStudent(user, student)) throw new Error('Bu konuşmaya erişim yetkiniz yok.')
       const body = text.trim()
       if (!body && files.length === 0) throw new Error('Mesaj veya dosya ekleyin.')
+      // Özel yazışma yalnızca müdür ile ilgili öğretmen arasındadır.
+      let peer: string | undefined
+      if (channel === 'staff') {
+        peer = user.role === 'teacher' ? user.id : (staffTeacherId ?? student.teacherId)
+        if (!teachersOf(student).includes(peer)) throw new Error('Özel yazışma için bu öğrencinin öğretmenlerinden birini seçin.')
+      }
       const messageId = uid('m')
       const stored = await storeMedia(files, user, studentId, { messageId })
       const message: Message = {
@@ -329,6 +351,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         readBy: [user.id],
         mediaIds: stored.map(m => m.id),
         channel,
+        staffTeacherId: peer,
       }
       await idb.put('messages', message)
       setMessages(list => [...list, message])
@@ -339,7 +362,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     markThreadRead: async (studentId, channel) => {
       const user = latest.current.me
       if (!user) return
-      const pending = latest.current.messages.filter(m => {
+      const pending = filterFor(user, latest.current.students, latest.current.messages).filter(m => {
         if (m.studentId !== studentId || m.readBy.includes(user.id)) return false
         if (channel) return (m.channel === 'staff') === (channel === 'staff')
         return true
@@ -397,7 +420,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (users.find(u => u.id === input.parentId)?.role !== 'parent') throw new Error('Bir veli seçin.')
       if (users.find(u => u.id === input.teacherId)?.role !== 'teacher') throw new Error('Bir öğretmen seçin.')
       const existing = input.id ? students.find(s => s.id === input.id) : undefined
-      const record: Student = { id: existing?.id ?? uid('s'), name, age: Math.round(input.age), parentId: input.parentId, teacherId: input.teacherId, teacherIds: (input.teacherIds ?? []).filter(id => id !== input.teacherId && users.find(u => u.id === id)?.role === 'teacher'), archived: existing?.archived }
+      const record: Student = { id: existing?.id ?? uid('s'), name, age: Math.round(input.age), parentId: input.parentId, teacherId: input.teacherId, kind: input.kind ?? existing?.kind ?? 'official', teacherIds: (input.teacherIds ?? []).filter(id => id !== input.teacherId && users.find(u => u.id === id)?.role === 'teacher'), archived: existing?.archived }
       await idb.put('students', record)
       setStudents(list => (existing ? list.map(s => (s.id === record.id ? record : s)) : [...list, record]))
       await log('yonetim', existing ? 'Öğrenci güncellendi' : 'Öğrenci eklendi', record.name)
@@ -442,5 +465,12 @@ function filterFor<T extends { studentId: string; archived?: boolean }>(me: User
   if (!me) return []
   if (me.role === 'admin') return items
   const allowed = new Set(students.filter(s => !s.archived && (me.role === 'counselor' || (me.role === 'teacher' ? teachersOf(s).includes(me.id) : s.parentId === me.id))).map(s => s.id))
-  return items.filter(item => allowed.has(item.studentId) && !item.archived && ((item as { channel?: string }).channel !== 'staff' || me.role === 'teacher'))
+  const byId = new Map(students.map(s => [s.id, s]))
+  return items.filter(item => {
+    if (!allowed.has(item.studentId) || item.archived) return false
+    const message = item as unknown as Message
+    if (message.channel !== 'staff') return true
+    // Özel kanal: veli ve rehber hiç görmez; öğretmen yalnızca kendi yazışmasını görür.
+    return me.role === 'teacher' && staffPeerOf(message, byId.get(item.studentId)) === me.id
+  })
 }
