@@ -1,3 +1,4 @@
+import { teachersOf } from '../lib/access'
 import { useState } from 'react'
 import { useStore } from '../store'
 import { AttachmentPicker } from '../components/MediaViews'
@@ -12,7 +13,7 @@ import { Announcements } from './Messages'
 export function TeacherHome({ onSession, onMessage }: { onSession: (studentId: string) => void; onMessage: (studentId: string) => void }) {
   const { me, students, sessions, monthlyCount, unreadCount, userById } = useStore()
   if (!me) return null
-  const mine = students.filter(s => !s.archived && s.teacherId === me.id)
+  const mine = students.filter(s => !s.archived && teachersOf(s).includes(me.id))
   return (
     <>
       <Header title="Öğretmen Paneli" role="teacher" />
@@ -21,8 +22,8 @@ export function TeacherHome({ onSession, onMessage }: { onSession: (studentId: s
         <h3 className="section-heading">Öğrencilerim ({mine.length})</h3>
         {mine.length === 0 && <Empty icon="🧒" title="Size atanmış öğrenci yok" hint="Yönetici öğrenci atadığında burada görünür." />}
         {mine.map(student => {
-          const count = monthlyCount(student.id)
-          const last = sessions.find(s => s.studentId === student.id)
+          const count = monthlyCount(student.id, me.id)
+          const last = sessions.find(s => s.studentId === student.id && s.teacherId === me.id)
           const unread = unreadCount(student.id)
           return (
             <div className="card" key={student.id}>
@@ -34,7 +35,7 @@ export function TeacherHome({ onSession, onMessage }: { onSession: (studentId: s
                 </div>
                 <span className={'badge ' + (count >= MONTHLY_SESSION_LIMIT ? 'badge-orange' : 'badge-blue')}>{count}/{MONTHLY_SESSION_LIMIT}</span>
               </div>
-              <div className="card-sub">{last ? `Son seans: ${new Date(last.createdAt).toLocaleDateString('tr-TR')}` : 'Henüz seans girilmedi'}</div>
+              <div className="card-sub">{last ? `Son seansınız: ${new Date(last.createdAt).toLocaleDateString('tr-TR')}` : 'Henüz seans girilmedi'}</div>
               <div className="btn-row" style={{ marginTop: 10 }}>
                 <button className="btn btn-primary btn-sm" disabled={count >= MONTHLY_SESSION_LIMIT} onClick={() => onSession(student.id)}>Seans gir</button>
                 <button className="btn btn-outline btn-sm" onClick={() => onMessage(student.id)}>Mesaj{unread > 0 ? ` (${unread})` : ''}</button>
@@ -50,7 +51,7 @@ export function TeacherHome({ onSession, onMessage }: { onSession: (studentId: s
 export function TeacherSession({ initialStudentId }: { initialStudentId: string | null }) {
   const { me, students, monthlyCount, addSession } = useStore()
   const toast = useToast()
-  const mine = students.filter(s => !s.archived && s.teacherId === me?.id)
+  const mine = students.filter(s => !s.archived && teachersOf(s).includes(me?.id ?? ''))
   const [studentId, setStudentId] = useState(initialStudentId && mine.some(s => s.id === initialStudentId) ? initialStudentId : (mine[0]?.id ?? ''))
   const [category, setCategory] = useState(moduleCatalog[0].category)
   const [picked, setPicked] = useState<ModulePick[]>([])
@@ -72,7 +73,7 @@ export function TeacherSession({ initialStudentId }: { initialStudentId: string 
     )
   }
 
-  const used = studentId ? monthlyCount(studentId) : 0
+  const used = studentId ? monthlyCount(studentId, me.id) : 0
   const limitReached = used >= MONTHLY_SESSION_LIMIT
   const isPicked = (name: string) => picked.some(p => p.category === category && p.name === name)
 
@@ -112,12 +113,12 @@ export function TeacherSession({ initialStudentId }: { initialStudentId: string 
       <Header title="Seans Girişi" role="teacher" />
       <div className="content">
         <div className="session-limit" role="note">
-          <strong>Aylık seans sınırı</strong>
-          <span>Bu ay {used}/{MONTHLY_SESSION_LIMIT} seans. Ayda en fazla {MONTHLY_SESSION_LIMIT} seans alınabilir; minimum seans zorunluluğu yoktur.</span>
+          <strong>Aylık seans sınırı (sizin branşınız)</strong>
+          <span>Bu ay {used}/{MONTHLY_SESSION_LIMIT} seans. Her branştan ayda en fazla {MONTHLY_SESSION_LIMIT} seans girilebilir.</span>
         </div>
         <div className="card">
           <label className="label" htmlFor="student">Öğrenci</label>
-          <select id="student" className="input" value={studentId} onChange={event => setStudentId(event.target.value)}>
+          <select id="student" className="input" value={studentId} onChange={event => { setStudentId(event.target.value); setWarning('') }}>
             {mine.map(student => <option key={student.id} value={student.id}>{student.name}</option>)}
           </select>
 
@@ -161,7 +162,7 @@ export function TeacherSession({ initialStudentId }: { initialStudentId: string 
           <span className="label">Fotoğraf / video</span>
           <AttachmentPicker items={attachments.items} busy={attachments.busy} errors={attachments.errors} onAdd={attachments.add} onRemove={attachments.remove} />
 
-          {limitReached && <p className="form-warning" role="alert">Bu öğrenci bu ay {MONTHLY_SESSION_LIMIT} seans sınırına ulaştı.</p>}
+          {limitReached && <p className="form-warning" role="alert">Bu öğrenci bu ay sizin branşınızda {MONTHLY_SESSION_LIMIT} seans sınırına ulaştı.</p>}
           <button className="btn btn-primary" style={{ marginTop: 12 }} disabled={saving || attachments.busy || picked.length === 0 || limitReached} onClick={save}>
             {saving ? 'Kaydediliyor…' : 'Kaydet ve veliye bildir'}
           </button>
