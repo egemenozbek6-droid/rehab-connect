@@ -1,4 +1,4 @@
-export type Role = 'admin' | 'teacher' | 'parent'
+export type Role = 'admin' | 'teacher' | 'parent' | 'counselor'
 
 export type User = {
   id: string
@@ -17,6 +17,7 @@ export type Student = {
   age: number
   parentId: string
   teacherId: string
+  teacherIds?: string[]
   archived?: boolean
 }
 
@@ -47,6 +48,7 @@ export type Message = {
   readBy: string[]
   mediaIds: string[]
   sessionId?: string
+  channel?: 'staff'
   archived?: boolean
 }
 
