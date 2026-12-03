@@ -215,5 +215,3 @@ textarea.input { resize: vertical; font-family: inherit; }
   body,html{background:#fff!important}
   .report-sheet{box-shadow:none!important;border:none!important}
 }
-.row-card{cursor:pointer}
-.row-card:active{opacity:.8}

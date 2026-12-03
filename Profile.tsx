@@ -11,7 +11,11 @@ export function ProfileScreen() {
 
   const subtitle = me.role === 'parent'
     ? `Veli · ${students.filter(s => s.parentId === me.id && !s.archived).map(s => s.name).join(', ') || 'çocuk bağlı değil'}`
-    : me.role === 'teacher' ? me.title ?? 'Öğretmen' : 'Kurum Yöneticisi'
+    : me.role === 'teacher'
+      ? me.title ?? 'Öğretmen'
+      : me.role === 'counselor'
+        ? me.title ?? 'Rehber Öğretmen'
+        : 'Kurum Yöneticisi'
 
   return (
     <>

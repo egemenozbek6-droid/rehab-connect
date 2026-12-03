@@ -29,7 +29,6 @@ function Shell() {
   const [tab, setTab] = useState<Tab>('home')
   const [focusStudent, setFocusStudent] = useState<string | null>(null)
 
-  // Çıkış / giriş sonrası ana sayfaya dön
   const meId = me?.id
   useEffect(() => {
     setTab('home')

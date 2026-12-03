@@ -1,9 +1,9 @@
-import { teachersOf } from '../lib/access'
 import { useState } from 'react'
 import { useStore } from '../store'
 import { Header } from '../components/ui'
 import { fmtDate } from '../lib/dates'
 import { APP_NAME } from '../lib/brand'
+import { kindLabel } from '../lib/access'
 
 const monthOf = (iso: string) => {
   const d = new Date(iso)
@@ -13,7 +13,7 @@ const monthLabel = (key: string) => new Date(key + '-01T12:00:00').toLocaleDateS
 
 export function ReportScreen() {
   const { me, students, sessions, userById } = useStore()
-  const mine = students.filter(s => !s.archived && (me?.role === 'admin' || me?.role === 'counselor' || (me?.role === 'teacher' && teachersOf(s).includes(me.id)) || (me?.role === 'parent' && s.parentId === me.id)))
+  const mine = students.filter(s => !s.archived && (me?.role === 'admin' || (me?.role === 'teacher' && s.teacherId === me.id) || (me?.role === 'parent' && s.parentId === me.id)))
   const [studentId, setStudentId] = useState(mine[0]?.id ?? '')
   const student = mine.find(s => s.id === studentId)
   const all = sessions.filter(s => s.studentId === studentId && !s.archived)
@@ -44,7 +44,8 @@ export function ReportScreen() {
           <div className="card report-sheet">
             <h2>{APP_NAME} · Gelişim Raporu</h2>
             <p><strong>{student.name}</strong> · {student.age} yaş · {monthLabel(month)}</p>
-            <p>Öğretmen: {teachersOf(student).map(id => userById(id)?.name).filter(Boolean).join(', ') || '—'}</p>
+            <p>Öğretmen: {userById(student.teacherId)?.name ?? '—'}</p>
+            <p>Tür: {kindLabel(student)}</p>
             <p>Ders sayısı: <strong>{list.length}</strong> · Ortalama ilerleme: <strong>%{avg}</strong>{withHw.length > 0 && <> · Ev çalışması: <strong>{done}/{withHw.length}</strong> yapıldı</>}</p>
             {list.length === 0 && <p>Bu ay için kayıt yok.</p>}
             {list.map(s => (

@@ -1,4 +1,3 @@
-import { teachersOf } from '../lib/access'
 import { useState } from 'react'
 import { useStore } from '../store'
 import { MediaStrip } from '../components/MediaViews'
@@ -47,7 +46,7 @@ export function ParentHome({ go }: { go: (tab: 'sessions' | 'messages') => void 
         <ChildPicker children={children} value={child.id} onChange={setSelected} />
         <div className="card">
           <div className="card-title">{child.name}</div>
-          <div className="card-sub">Öğretmeni: {teachersOf(child).map(id => userById(id)?.name).filter(Boolean).join(', ') || '—'}</div>
+          <div className="card-sub">Öğretmeni: {userById(child.teacherId)?.name ?? '—'}</div>
           <div className="card-sub">Son ders: {latest ? fmtDate(latest.createdAt) : 'henüz yok'}</div>
         </div>
 

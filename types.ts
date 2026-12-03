@@ -18,6 +18,7 @@ export type Student = {
   parentId: string
   teacherId: string
   teacherIds?: string[]
+  kind?: 'official' | 'private'
   archived?: boolean
 }
 

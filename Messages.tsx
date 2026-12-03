@@ -45,7 +45,8 @@ export function MessagesScreen({ focusStudentId }: { focusStudentId: string | nu
       .filter(({ student }) => scope === 'all' || (scope === 'unread' ? unreadCount(student.id) > 0 : messages.some(m => m.studentId === student.id && m.channel === 'staff')))
       .filter(({ student }) => {
         if (!query.trim()) return true
-        const haystack = `${student.name} ${userById(student.parentId)?.name ?? ''} ${userById(student.teacherId)?.name ?? ''}`.toLocaleLowerCase('tr-TR')
+        const teacherNames = teachersOf(student).map(id => userById(id)?.name ?? '').join(' ')
+        const haystack = `${student.name} ${userById(student.parentId)?.name ?? ''} ${teacherNames}`.toLocaleLowerCase('tr-TR')
         return haystack.includes(query.trim().toLocaleLowerCase('tr-TR'))
       })
       .sort((a, b) => (b.last?.createdAt ?? '').localeCompare(a.last?.createdAt ?? ''))
@@ -56,7 +57,7 @@ export function MessagesScreen({ focusStudentId }: { focusStudentId: string | nu
   const activeId = openId ?? autoOpen
 
   if (activeId) {
-    return <ThreadView studentId={activeId} onBack={autoOpen ? undefined : () => setOpenId(null)} />
+    return <ThreadView studentId={activeId} initialChannel={scope === 'staff' ? 'staff' : 'parent'} onBack={autoOpen ? undefined : () => setOpenId(null)} />
   }
 
   return (
@@ -71,10 +72,13 @@ export function MessagesScreen({ focusStudentId }: { focusStudentId: string | nu
           </select>
         )}
         <Announcements />
-        {me.role === 'admin' && <input className="input" type="search" placeholder="Öğrenci, veli veya öğretmen ara…" value={query} onChange={event => setQuery(event.target.value)} />}
+        {(me.role === 'admin' || me.role === 'counselor' || me.role === 'teacher') && (
+          <input className="input" type="search" placeholder="Öğrenci, veli veya öğretmen ara…" value={query} onChange={event => setQuery(event.target.value)} />
+        )}
         {list.length === 0 && <Empty icon="💬" title="Konuşma bulunamadı" hint={me.role === 'admin' ? 'Aramayı değiştirin veya Yönetim sekmesinden öğrenci ekleyin.' : 'Size atanmış öğrenci olduğunda konuşmalar burada görünür.'} />}
         {list.map(({ student, last }) => {
           const unread = unreadCount(student.id)
+          const teacherNames = teachersOf(student).map(id => userById(id)?.name).filter(Boolean).join(', ') || '—'
           return (
             <button className="thread-row" key={student.id} onClick={() => setOpenId(student.id)}>
               <Avatar name={student.name} />
@@ -84,7 +88,11 @@ export function MessagesScreen({ focusStudentId }: { focusStudentId: string | nu
                   {last && <small>{fmtDay(last.createdAt)}</small>}
                 </div>
                 <small className="thread-row-people">
-                  {me.role === 'admin' ? `${userById(student.parentId)?.name ?? '—'} ↔ ${userById(student.teacherId)?.name ?? '—'}` : me.role === 'teacher' ? `Veli: ${userById(student.parentId)?.name ?? '—'}` : `Öğretmen: ${userById(student.teacherId)?.name ?? '—'}`}
+                  {me.role === 'admin' || me.role === 'counselor'
+                    ? `${userById(student.parentId)?.name ?? '—'} ↔ ${teacherNames}`
+                    : me.role === 'teacher'
+                      ? `Veli: ${userById(student.parentId)?.name ?? '—'}`
+                      : `Öğretmen: ${teacherNames}`}
                 </small>
                 <span className="thread-row-preview">{last ? previewOf(last) : 'Henüz mesaj yok'}</span>
               </div>
@@ -99,29 +107,32 @@ export function MessagesScreen({ focusStudentId }: { focusStudentId: string | nu
 
 const previewOf = (m: Message) => {
   const who = m.senderRole === 'admin' ? 'Müdür' : m.senderName.split(' ')[0]
+  const lock = m.channel === 'staff' ? '🔒 ' : ''
   if (m.sessionId) return `${who}: Seans bildirimi${m.mediaIds.length ? ' + medya' : ''}`
-  if (!m.text && m.mediaIds.length) return `${who}: ${m.mediaIds.length} dosya gönderdi`
-  return `${who}: ${m.text}`
+  if (!m.text && m.mediaIds.length) return `${lock}${who}: ${m.mediaIds.length} dosya gönderdi`
+  return `${lock}${who}: ${m.text}`
 }
 
-function ThreadView({ studentId, onBack }: { studentId: string; onBack?: () => void }) {
+function ThreadView({ studentId, initialChannel = 'parent', onBack }: { studentId: string; initialChannel?: 'parent' | 'staff'; onBack?: () => void }) {
   const { me, students, messages, media, sessions, userById, sendMessage, markThreadRead, setArchived, unreadCount } = useStore()
   const toast = useToast()
   const student = students.find(s => s.id === studentId) as Student | undefined
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
-  const [channel, setChannel] = useState<'parent' | 'staff'>('parent')
+  const [channel, setChannel] = useState<'parent' | 'staff'>(initialChannel)
   const attachments = useAttachments()
   const endRef = useRef<HTMLDivElement>(null)
 
   const thread = useMemo(() => messages.filter(m => m.studentId === studentId && (m.channel === 'staff') === (channel === 'staff')), [messages, studentId, channel])
-  const unread = unreadCount(studentId)
+  const unreadInChannel = unreadCount(studentId, channel)
+  const unreadParent = unreadCount(studentId, 'parent')
+  const unreadStaff = unreadCount(studentId, 'staff')
 
   const readRef = useRef(markThreadRead)
   readRef.current = markThreadRead
   useEffect(() => {
-    if (unread > 0) void readRef.current(studentId)
-  }, [unread, studentId])
+    if (unreadInChannel > 0) void readRef.current(studentId, channel)
+  }, [unreadInChannel, studentId, channel])
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'end' })
@@ -154,7 +165,16 @@ function ThreadView({ studentId, onBack }: { studentId: string; onBack?: () => v
         Veli: <strong>{userById(student.parentId)?.name ?? '—'}</strong> · Öğretmen: <strong>{teachersOf(student).map(id => userById(id)?.name).filter(Boolean).join(', ') || '—'}</strong>
         {isAdmin && <span className="badge badge-orange">Tüm mesajlar yönetici tarafından görülebilir</span>}
       </div>
-      {isStaff && <Segmented value={channel} onChange={setChannel} options={[{ value: 'parent', label: '👨‍👩‍👧 Veli ile' }, { value: 'staff', label: '🔒 Yönetim ile (özel)' }]} />}
+      {isStaff && (
+        <Segmented
+          value={channel}
+          onChange={setChannel}
+          options={[
+            { value: 'parent', label: `👨‍👩‍👧 Veli ile${unreadParent > 0 ? ` (${unreadParent})` : ''}` },
+            { value: 'staff', label: `🔒 Yönetim ile${unreadStaff > 0 ? ` (${unreadStaff})` : ''}` },
+          ]}
+        />
+      )}
       <div className="thread-wrap">
         <div className="thread" aria-live="polite">
           {thread.length === 0 && <Empty icon="💬" title="Henüz mesaj yok" hint="İlk mesajı siz yazın." />}
@@ -195,7 +215,14 @@ function ThreadView({ studentId, onBack }: { studentId: string; onBack?: () => v
           <div className="composer">
             <AttachmentPicker items={attachments.items} busy={attachments.busy} errors={attachments.errors} onAdd={attachments.add} onRemove={attachments.remove} />
             <div className="composer-row">
-              <textarea className="input" rows={1} value={text} onChange={event => setText(event.target.value)} placeholder={isAdmin ? 'Müdür olarak yazın…' : 'Mesajınızı yazın…'} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && window.matchMedia('(hover: hover)').matches) { event.preventDefault(); void send() } }} />
+              <textarea
+                className="input"
+                rows={1}
+                value={text}
+                onChange={event => setText(event.target.value)}
+                placeholder={channel === 'staff' ? '🔒 Yalnızca müdür ve öğretmen görür…' : isAdmin ? 'Müdür olarak yazın…' : 'Mesajınızı yazın…'}
+                onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && window.matchMedia('(hover: hover)').matches) { event.preventDefault(); void send() } }}
+              />
               <button className="btn btn-primary send-btn" disabled={sending || attachments.busy || (!text.trim() && attachments.items.length === 0)} onClick={send}>{sending ? '…' : 'Gönder'}</button>
             </div>
           </div>
