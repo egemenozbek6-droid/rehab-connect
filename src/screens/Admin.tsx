@@ -3,6 +3,7 @@ import { useStore } from '../store'
 import { Lightbox, MediaThumb } from '../components/MediaViews'
 import { SessionCard } from '../components/SessionCard'
 import { Avatar, Empty, Field, Header, Segmented, Sheet, roleName } from '../components/ui'
+import { teachersOf } from '../lib/access'
 import { currentMonthKey, fmtDateTime, monthKeyOf } from '../lib/dates'
 import { storageEstimate } from '../lib/idb'
 import { formatSize } from '../lib/media'
@@ -28,6 +29,18 @@ export function AdminHome({ onAudit, onGallery }: { onAudit: () => void; onGalle
       mediaSize: media.reduce((sum, m) => sum + m.size, 0),
     }
   }, [users, students, sessions, media])
+
+  const teacherSummary = useMemo(() => {
+    const activeTeachers = users.filter(u => u.role === 'teacher' && !u.archived)
+    const thisMonth = sessions.filter(s => !s.archived && monthKeyOf(s.createdAt) === currentMonthKey())
+    return activeTeachers
+      .map(t => ({
+        teacher: t,
+        studentCount: students.filter(s => !s.archived && teachersOf(s).includes(t.id)).length,
+        sessionCount: thisMonth.filter(s => s.teacherId === t.id).length,
+      }))
+      .sort((a, b) => b.sessionCount - a.sessionCount)
+  }, [users, students, sessions])
 
   const send = async () => {
     setBusy(true)
@@ -56,6 +69,20 @@ export function AdminHome({ onAudit, onGallery }: { onAudit: () => void; onGalle
           <span className="audit-entry-icon">🖼️</span>
           <span><strong>Medya arşivi</strong><small>{stats.media} dosya · {formatSize(stats.mediaSize)}</small></span>
         </button>
+
+        <h3 className="section-heading">Bu ay öğretmen seans özeti</h3>
+        <div className="card activity">
+          {teacherSummary.length === 0 && <p className="card-sub" style={{ padding: '8px 0' }}>Kayıtlı öğretmen yok.</p>}
+          {teacherSummary.map(({ teacher, studentCount, sessionCount }) => (
+            <div className="list-item" key={teacher.id}>
+              <div>
+                <div style={{ fontWeight: 600, fontSize: 14 }}>{teacher.name}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{teacher.title ?? 'Öğretmen'} · {studentCount} öğrenci</div>
+              </div>
+              <span className="badge badge-blue" style={{ marginLeft: 'auto' }}>{sessionCount} seans</span>
+            </div>
+          ))}
+        </div>
 
         <h3 className="section-heading">Duyuru yayınla</h3>
         <div className="card">
@@ -140,12 +167,13 @@ export function AdminGallery() {
   )
 }
 
-type ManageTab = 'students' | 'teachers' | 'parents'
+type ManageTab = 'students' | 'teachers' | 'counselors' | 'parents'
 
 export function AdminManage() {
   const { users, students, monthlyCount, setArchived, userById } = useStore()
   const toast = useToast()
   const [tab, setTab] = useState<ManageTab>('students')
+  const [q, setQ] = useState('')
   const [form, setForm] = useState<{ kind: ManageTab; id?: string } | null>(null)
 
   const archive = async (kind: 'user' | 'student', id: string, archived: boolean) => {
@@ -157,46 +185,100 @@ export function AdminManage() {
     }
   }
 
-  const teachers = users.filter(u => u.role === 'teacher')
-  const parents = users.filter(u => u.role === 'parent')
+  const norm = (s: string) => s.toLocaleLowerCase('tr-TR')
+  const term = norm(q.trim())
+
+  const teachers = users.filter(u => u.role === 'teacher' && (!term || norm(`${u.name} ${u.title ?? ''}`).includes(term)))
+  const counselors = users.filter(u => u.role === 'counselor' && (!term || norm(u.name).includes(term)))
+  const parents = users.filter(u => u.role === 'parent' && (!term || norm(u.name).includes(term)))
+  const filteredStudents = students.filter(s => !term || norm(`${s.name} ${userById(s.parentId)?.name ?? ''}`).includes(term))
+
+  const addButtonLabel = {
+    students: 'Yeni öğrenci',
+    teachers: 'Yeni öğretmen',
+    counselors: 'Yeni rehber',
+    parents: 'Yeni veli',
+  }[tab]
 
   return (
     <>
       <Header title="Yönetim" role="admin" />
       <div className="content">
-        <Segmented value={tab} onChange={setTab} options={[{ value: 'students', label: 'Öğrenciler' }, { value: 'teachers', label: 'Öğretmenler' }, { value: 'parents', label: 'Veliler' }]} />
+        <Segmented
+          value={tab}
+          onChange={next => { setTab(next); setQ('') }}
+          options={[
+            { value: 'students', label: 'Öğrenci' },
+            { value: 'teachers', label: 'Öğretmen' },
+            { value: 'counselors', label: 'Rehber' },
+            { value: 'parents', label: 'Veli' },
+          ]}
+        />
+        <input className="input" type="search" placeholder="İsim ara…" value={q} onChange={e => setQ(e.target.value)} />
         <button className="btn btn-primary" style={{ marginBottom: 12 }} onClick={() => setForm({ kind: tab })}>
-          + {tab === 'students' ? 'Yeni öğrenci' : tab === 'teachers' ? 'Yeni öğretmen' : 'Yeni veli'}
+          + {addButtonLabel}
         </button>
 
-        {tab === 'students' && students.map(student => (
-          <div className={'card' + (student.archived ? ' is-archived' : '')} key={student.id}>
-            <div className="student-row">
-              <Avatar name={student.name} />
-              <div className="student-row-main">
-                <div className="card-title">{student.name} · {student.age} yaş</div>
-                <div className="card-sub">Veli: {userById(student.parentId)?.name ?? '—'} · Öğretmen: {userById(student.teacherId)?.name ?? '—'}</div>
-                <div className="card-sub">Bu ay {monthlyCount(student.id)} seans{student.archived ? ' · arşivli' : ''}</div>
+        {tab === 'students' && filteredStudents.map(student => {
+          const allTeachers = teachersOf(student).map(id => userById(id)?.name).filter(Boolean).join(', ') || '—'
+          return (
+            <div className={'card' + (student.archived ? ' is-archived' : '')} key={student.id}>
+              <div className="student-row">
+                <Avatar name={student.name} />
+                <div className="student-row-main">
+                  <div className="card-title">{student.name} · {student.age} yaş</div>
+                  <div className="card-sub">Veli: {userById(student.parentId)?.name ?? '—'}</div>
+                  <div className="card-sub">Öğretmenler: {allTeachers}</div>
+                  <div className="card-sub">Bu ay toplam {monthlyCount(student.id)} seans{student.archived ? ' · arşivli' : ''}</div>
+                </div>
+              </div>
+              <div className="btn-row" style={{ marginTop: 10 }}>
+                <button className="btn btn-outline btn-sm" onClick={() => setForm({ kind: 'students', id: student.id })}>Düzenle</button>
+                <button className="btn btn-outline btn-sm" onClick={() => archive('student', student.id, !student.archived)}>{student.archived ? 'Geri al' : 'Arşivle'}</button>
               </div>
             </div>
-            <div className="btn-row" style={{ marginTop: 10 }}>
-              <button className="btn btn-outline btn-sm" onClick={() => setForm({ kind: 'students', id: student.id })}>Düzenle</button>
-              <button className="btn btn-outline btn-sm" onClick={() => archive('student', student.id, !student.archived)}>{student.archived ? 'Geri al' : 'Arşivle'}</button>
-            </div>
-          </div>
-        ))}
+          )
+        })}
 
         {tab === 'teachers' && teachers.map(user => (
-          <UserRow key={user.id} user={user} subtitle={`${user.title ?? 'Öğretmen'} · ${students.filter(s => s.teacherId === user.id && !s.archived).length} öğrenci`} onEdit={() => setForm({ kind: 'teachers', id: user.id })} onArchive={() => archive('user', user.id, !user.archived)} />
+          <UserRow
+            key={user.id}
+            user={user}
+            subtitle={`${user.title ?? 'Öğretmen'} · ${students.filter(s => teachersOf(s).includes(user.id) && !s.archived).length} öğrenci`}
+            onEdit={() => setForm({ kind: 'teachers', id: user.id })}
+            onArchive={() => archive('user', user.id, !user.archived)}
+          />
+        ))}
+
+        {tab === 'counselors' && counselors.map(user => (
+          <UserRow
+            key={user.id}
+            user={user}
+            subtitle={user.title ?? 'Rehber Öğretmen'}
+            onEdit={() => setForm({ kind: 'counselors', id: user.id })}
+            onArchive={() => archive('user', user.id, !user.archived)}
+          />
         ))}
 
         {tab === 'parents' && parents.map(user => (
-          <UserRow key={user.id} user={user} subtitle={`Çocuk: ${students.filter(s => s.parentId === user.id).map(s => s.name).join(', ') || 'bağlı değil'}`} onEdit={() => setForm({ kind: 'parents', id: user.id })} onArchive={() => archive('user', user.id, !user.archived)} />
+          <UserRow
+            key={user.id}
+            user={user}
+            subtitle={`Çocuk: ${students.filter(s => s.parentId === user.id).map(s => s.name).join(', ') || 'bağlı değil'}`}
+            onEdit={() => setForm({ kind: 'parents', id: user.id })}
+            onArchive={() => archive('user', user.id, !user.archived)}
+          />
         ))}
       </div>
 
       {form && form.kind === 'students' && <StudentForm existing={students.find(s => s.id === form.id)} onClose={() => setForm(null)} />}
-      {form && form.kind !== 'students' && <UserForm role={form.kind === 'teachers' ? 'teacher' : 'parent'} existing={users.find(u => u.id === form.id)} onClose={() => setForm(null)} />}
+      {form && form.kind !== 'students' && (
+        <UserForm
+          role={form.kind === 'teachers' ? 'teacher' : form.kind === 'counselors' ? 'counselor' : 'parent'}
+          existing={users.find(u => u.id === form.id)}
+          onClose={() => setForm(null)}
+        />
+      )}
     </>
   )
 }
@@ -220,16 +302,18 @@ function UserRow({ user, subtitle, onEdit, onArchive }: { user: User; subtitle: 
   )
 }
 
-function UserForm({ role, existing, onClose }: { role: 'teacher' | 'parent'; existing?: User; onClose: () => void }) {
+function UserForm({ role, existing, onClose }: { role: 'teacher' | 'counselor' | 'parent'; existing?: User; onClose: () => void }) {
   const { saveUser } = useStore()
   const toast = useToast()
   const [name, setName] = useState(existing?.name ?? '')
   const [email, setEmail] = useState(existing?.email ?? '')
   const [phone, setPhone] = useState(existing?.phone ?? '')
-  const [title, setTitle] = useState(existing?.title ?? '')
+  const [title, setTitle] = useState(existing?.title ?? (role === 'counselor' ? 'Rehber Öğretmen' : ''))
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+
+  const roleTitle = { teacher: 'öğretmen', counselor: 'rehber', parent: 'veli' }[role]
 
   const submit = async () => {
     setBusy(true)
@@ -246,11 +330,15 @@ function UserForm({ role, existing, onClose }: { role: 'teacher' | 'parent'; exi
   }
 
   return (
-    <Sheet title={`${existing ? 'Düzenle' : 'Yeni'} ${role === 'teacher' ? 'öğretmen' : 'veli'}`} onClose={onClose}>
+    <Sheet title={`${existing ? 'Düzenle' : 'Yeni'} ${roleTitle}`} onClose={onClose}>
       <Field label="Ad soyad"><input className="input" value={name} onChange={event => setName(event.target.value)} autoFocus /></Field>
       <Field label="E-posta"><input className="input" type="email" value={email} onChange={event => setEmail(event.target.value)} /></Field>
       <Field label="Telefon"><input className="input" type="tel" value={phone} onChange={event => setPhone(event.target.value)} /></Field>
-      {role === 'teacher' && <Field label="Unvan"><input className="input" value={title} onChange={event => setTitle(event.target.value)} placeholder="Fizyoterapist, Dil terapisti…" /></Field>}
+      {(role === 'teacher' || role === 'counselor') && (
+        <Field label="Unvan">
+          <input className="input" value={title} onChange={event => setTitle(event.target.value)} placeholder={role === 'counselor' ? 'Rehber Öğretmen / Psikolog' : 'Fizyoterapist, Dil terapisti…'} />
+        </Field>
+      )}
       <Field label={existing ? 'Yeni şifre (boşsa değişmez)' : 'Şifre (en az 6 karakter)'}><input className="input" type="text" value={password} onChange={event => setPassword(event.target.value)} autoComplete="off" /></Field>
       {error && <p className="form-warning" role="alert">{error}</p>}
       <button className="btn btn-primary" disabled={busy} onClick={submit}>{busy ? 'Kaydediliyor…' : 'Kaydet'}</button>
@@ -267,6 +355,7 @@ function StudentForm({ existing, onClose }: { existing?: Student; onClose: () =>
   const [age, setAge] = useState(String(existing?.age ?? ''))
   const [parentId, setParentId] = useState(existing?.parentId ?? parents[0]?.id ?? '')
   const [teacherId, setTeacherId] = useState(existing?.teacherId ?? teachers[0]?.id ?? '')
+  const [teacherId2, setTeacherId2] = useState(existing?.teacherIds?.[0] ?? '')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -274,7 +363,7 @@ function StudentForm({ existing, onClose }: { existing?: Student; onClose: () =>
     setBusy(true)
     setError('')
     try {
-      await saveStudent({ id: existing?.id, name, age: Number(age), parentId, teacherId })
+      await saveStudent({ id: existing?.id, name, age: Number(age), parentId, teacherId, teacherIds: teacherId2 ? [teacherId2] : [] })
       toast(existing ? 'Öğrenci güncellendi.' : 'Öğrenci eklendi.')
       onClose()
     } catch (e) {
@@ -292,8 +381,14 @@ function StudentForm({ existing, onClose }: { existing?: Student; onClose: () =>
       <Field label="Veli">
         <select className="input" value={parentId} onChange={event => setParentId(event.target.value)}>{parents.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
       </Field>
-      <Field label="Öğretmen">
-        <select className="input" value={teacherId} onChange={event => setTeacherId(event.target.value)}>{teachers.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
+      <Field label="1. Öğretmen (Ana Branş)">
+        <select className="input" value={teacherId} onChange={event => setTeacherId(event.target.value)}>{teachers.map(t => <option key={t.id} value={t.id}>{t.name}{t.title ? ` · ${t.title}` : ''}</option>)}</select>
+      </Field>
+      <Field label="2. Öğretmen (İkinci Branş, isteğe bağlı)">
+        <select className="input" value={teacherId2} onChange={event => setTeacherId2(event.target.value)}>
+          <option value="">— Yok —</option>
+          {teachers.filter(t => t.id !== teacherId).map(t => <option key={t.id} value={t.id}>{t.name}{t.title ? ` · ${t.title}` : ''}</option>)}
+        </select>
       </Field>
       {error && <p className="form-warning" role="alert">{error}</p>}
       <button className="btn btn-primary" disabled={busy || parents.length === 0 || teachers.length === 0} onClick={submit}>{busy ? 'Kaydediliyor…' : 'Kaydet'}</button>
