@@ -10,28 +10,45 @@ const daysAgo = (days: number, hour = 14, minute = 30) => {
 }
 
 export const DEMO_ACCOUNTS = [
-  { label: 'Yönetici', email: 'mudur@rehab.com', password: 'admin123' },
-  { label: 'Öğretmen', email: 'ayse.yilmaz@rehab.com', password: 'ogretmen123' },
-  { label: 'Veli', email: 'ayse.demir@mail.com', password: 'veli123' },
+  { label: 'Yönetici', email: 'mudur@rehab.com', password: 'mudur123' },
+  { label: 'Öğretmen', email: 'ogretmen@rehab.com', password: 'ogretmen123' },
+  { label: 'Veli', email: 'veli@rehab.com', password: 'veli123' },
+  { label: 'Rehber', email: 'rehber@rehab.com', password: 'rehber123' },
 ]
+
+/** Eski demo kurulumlarında giriş bilgilerini yeni basit olanlara çevirir (veriyi silmez). */
+async function migrateDemoLogins(users: User[]) {
+  const wanted = [['u-admin', 'mudur@rehab.com', 'mudur123'], ['u-t1', 'ogretmen@rehab.com', 'ogretmen123'], ['u-p1', 'veli@rehab.com', 'veli123']] as const
+  for (const [id, email, pw] of wanted) {
+    const u = users.find(x => x.id === id)
+    if (u && u.email !== email) await idb.put('users', { ...u, email, passwordHash: await hashPassword(pw) })
+  }
+  if (!users.some(u => u.id === 'u-r1')) {
+    await idb.put('users', { id: 'u-r1', role: 'counselor', name: 'Zeynep Rehber', email: 'rehber@rehab.com', title: 'Rehber Öğretmen', passwordHash: await hashPassword('rehber123') } satisfies User)
+  }
+}
 
 export async function seedIfEmpty(): Promise<boolean> {
   const existing = await idb.getAll<User>('users')
-  if (existing.length > 0) return false
+  if (existing.length > 0) {
+    await migrateDemoLogins(existing)
+    return false
+  }
 
-  const [adminPw, teacherPw, parentPw] = await Promise.all([hashPassword('admin123'), hashPassword('ogretmen123'), hashPassword('veli123')])
+  const [adminPw, teacherPw, parentPw] = await Promise.all([hashPassword('mudur123'), hashPassword('ogretmen123'), hashPassword('veli123')])
 
   const users: User[] = [
     { id: 'u-admin', role: 'admin', name: 'Mehmet Müdür', email: 'mudur@rehab.com', title: 'Kurum Yöneticisi', passwordHash: adminPw },
-    { id: 'u-t1', role: 'teacher', name: 'Ayşe Yılmaz', email: 'ayse.yilmaz@rehab.com', title: 'Fizyoterapist', phone: '0532 111 11 11', passwordHash: teacherPw },
+    { id: 'u-t1', role: 'teacher', name: 'Ayşe Yılmaz', email: 'ogretmen@rehab.com', title: 'Fizyoterapist', phone: '0532 111 11 11', passwordHash: teacherPw },
     { id: 'u-t2', role: 'teacher', name: 'Mehmet Kaya', email: 'mehmet.kaya@rehab.com', title: 'Dil ve Konuşma Terapisti', phone: '0532 222 22 22', passwordHash: teacherPw },
-    { id: 'u-p1', role: 'parent', name: 'Ayşe Demir', email: 'ayse.demir@mail.com', phone: '0541 100 00 01', passwordHash: parentPw },
+    { id: 'u-r1', role: 'counselor', name: 'Zeynep Rehber', email: 'rehber@rehab.com', title: 'Rehber Öğretmen', passwordHash: await hashPassword('rehber123') },
+    { id: 'u-p1', role: 'parent', name: 'Ayşe Demir', email: 'veli@rehab.com', phone: '0541 100 00 01', passwordHash: parentPw },
     { id: 'u-p2', role: 'parent', name: 'Fatma Kara', email: 'fatma.kara@mail.com', phone: '0541 100 00 02', passwordHash: parentPw },
     { id: 'u-p3', role: 'parent', name: 'Hasan Yıldız', email: 'hasan.yildiz@mail.com', phone: '0541 100 00 03', passwordHash: parentPw },
   ]
 
   const students: Student[] = [
-    { id: 's1', name: 'Ali Demir', age: 7, parentId: 'u-p1', teacherId: 'u-t1' },
+    { id: 's1', name: 'Ali Demir', age: 7, parentId: 'u-p1', teacherId: 'u-t1', teacherIds: ['u-t2'] },
     { id: 's2', name: 'Zeynep Kara', age: 5, parentId: 'u-p2', teacherId: 'u-t2' },
     { id: 's3', name: 'Efe Yıldız', age: 8, parentId: 'u-p3', teacherId: 'u-t1' },
   ]
