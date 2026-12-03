@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../store'
 import { AttachmentPicker, MediaStrip } from '../components/MediaViews'
 import { SessionCard } from '../components/SessionCard'
-import { Avatar, Empty, Header } from '../components/ui'
+import { teachersOf } from '../lib/access'
+import { Avatar, Empty, Header, Segmented, roleName } from '../components/ui'
 import { fmtDay, fmtTime } from '../lib/dates'
 import { useAttachments } from '../lib/useAttachments'
 import { useToast } from '../lib/toastContext'
@@ -30,6 +31,8 @@ export function MessagesScreen({ focusStudentId }: { focusStudentId: string | nu
   const { me, students, messages, unreadCount, userById } = useStore()
   const [openId, setOpenId] = useState<string | null>(focusStudentId)
   const [query, setQuery] = useState('')
+  const [scope, setScope] = useState<'all' | 'unread' | 'staff'>('all')
+  const [teacherFilter, setTeacherFilter] = useState('all')
 
   const list = useMemo(() => {
     const visible = me?.role === 'admin' ? students : students.filter(s => !s.archived)
@@ -38,31 +41,44 @@ export function MessagesScreen({ focusStudentId }: { focusStudentId: string | nu
         const thread = messages.filter(m => m.studentId === student.id && (me?.role === 'admin' || !m.archived))
         return { student, last: thread[thread.length - 1] }
       })
+      .filter(({ student }) => teacherFilter === 'all' || teachersOf(student).includes(teacherFilter))
+      .filter(({ student }) => scope === 'all' || (scope === 'unread' ? unreadCount(student.id) > 0 : messages.some(m => m.studentId === student.id && m.channel === 'staff')))
       .filter(({ student }) => {
         if (!query.trim()) return true
-        const haystack = `${student.name} ${userById(student.parentId)?.name ?? ''} ${userById(student.teacherId)?.name ?? ''}`.toLocaleLowerCase('tr-TR')
+        const teacherNames = teachersOf(student).map(id => userById(id)?.name ?? '').join(' ')
+        const haystack = `${student.name} ${userById(student.parentId)?.name ?? ''} ${teacherNames}`.toLocaleLowerCase('tr-TR')
         return haystack.includes(query.trim().toLocaleLowerCase('tr-TR'))
       })
       .sort((a, b) => (b.last?.createdAt ?? '').localeCompare(a.last?.createdAt ?? ''))
-  }, [me, students, messages, query, userById])
+  }, [me, students, messages, query, scope, teacherFilter, unreadCount, userById])
 
   if (!me) return null
   const autoOpen = me.role === 'parent' && students.filter(s => !s.archived).length === 1 ? students.find(s => !s.archived)?.id ?? null : null
   const activeId = openId ?? autoOpen
 
   if (activeId) {
-    return <ThreadView studentId={activeId} onBack={autoOpen ? undefined : () => setOpenId(null)} />
+    return <ThreadView studentId={activeId} initialChannel={scope === 'staff' ? 'staff' : 'parent'} onBack={autoOpen ? undefined : () => setOpenId(null)} />
   }
 
   return (
     <>
       <Header title={me.role === 'admin' ? 'Tüm Konuşmalar' : 'Mesajlar'} role={me.role} />
       <div className="content">
+        <Segmented value={scope} onChange={setScope} options={[{ value: 'all', label: 'Hepsi' }, { value: 'unread', label: 'Okunmamış' }, ...(me.role === 'admin' || me.role === 'teacher' ? [{ value: 'staff' as const, label: '🔒 Özel' }] : [])]} />
+        {(me.role === 'admin' || me.role === 'counselor') && (
+          <select className="input" aria-label="Öğretmene göre filtrele" value={teacherFilter} onChange={e => setTeacherFilter(e.target.value)}>
+            <option value="all">Tüm öğretmenler</option>
+            {[...new Set(students.flatMap(teachersOf))].map(id => <option key={id} value={id}>{userById(id)?.name ?? id}</option>)}
+          </select>
+        )}
         <Announcements />
-        {me.role === 'admin' && <input className="input" type="search" placeholder="Öğrenci, veli veya öğretmen ara…" value={query} onChange={event => setQuery(event.target.value)} />}
+        {(me.role === 'admin' || me.role === 'counselor' || me.role === 'teacher') && (
+          <input className="input" type="search" placeholder="Öğrenci, veli veya öğretmen ara…" value={query} onChange={event => setQuery(event.target.value)} />
+        )}
         {list.length === 0 && <Empty icon="💬" title="Konuşma bulunamadı" hint={me.role === 'admin' ? 'Aramayı değiştirin veya Yönetim sekmesinden öğrenci ekleyin.' : 'Size atanmış öğrenci olduğunda konuşmalar burada görünür.'} />}
         {list.map(({ student, last }) => {
           const unread = unreadCount(student.id)
+          const teacherNames = teachersOf(student).map(id => userById(id)?.name).filter(Boolean).join(', ') || '—'
           return (
             <button className="thread-row" key={student.id} onClick={() => setOpenId(student.id)}>
               <Avatar name={student.name} />
@@ -72,7 +88,11 @@ export function MessagesScreen({ focusStudentId }: { focusStudentId: string | nu
                   {last && <small>{fmtDay(last.createdAt)}</small>}
                 </div>
                 <small className="thread-row-people">
-                  {me.role === 'admin' ? `${userById(student.parentId)?.name ?? '—'} ↔ ${userById(student.teacherId)?.name ?? '—'}` : me.role === 'teacher' ? `Veli: ${userById(student.parentId)?.name ?? '—'}` : `Öğretmen: ${userById(student.teacherId)?.name ?? '—'}`}
+                  {me.role === 'admin' || me.role === 'counselor'
+                    ? `${userById(student.parentId)?.name ?? '—'} ↔ ${teacherNames}`
+                    : me.role === 'teacher'
+                      ? `Veli: ${userById(student.parentId)?.name ?? '—'}`
+                      : `Öğretmen: ${teacherNames}`}
                 </small>
                 <span className="thread-row-preview">{last ? previewOf(last) : 'Henüz mesaj yok'}</span>
               </div>
@@ -87,28 +107,32 @@ export function MessagesScreen({ focusStudentId }: { focusStudentId: string | nu
 
 const previewOf = (m: Message) => {
   const who = m.senderRole === 'admin' ? 'Müdür' : m.senderName.split(' ')[0]
+  const lock = m.channel === 'staff' ? '🔒 ' : ''
   if (m.sessionId) return `${who}: Seans bildirimi${m.mediaIds.length ? ' + medya' : ''}`
-  if (!m.text && m.mediaIds.length) return `${who}: ${m.mediaIds.length} dosya gönderdi`
-  return `${who}: ${m.text}`
+  if (!m.text && m.mediaIds.length) return `${lock}${who}: ${m.mediaIds.length} dosya gönderdi`
+  return `${lock}${who}: ${m.text}`
 }
 
-function ThreadView({ studentId, onBack }: { studentId: string; onBack?: () => void }) {
+function ThreadView({ studentId, initialChannel = 'parent', onBack }: { studentId: string; initialChannel?: 'parent' | 'staff'; onBack?: () => void }) {
   const { me, students, messages, media, sessions, userById, sendMessage, markThreadRead, setArchived, unreadCount } = useStore()
   const toast = useToast()
   const student = students.find(s => s.id === studentId) as Student | undefined
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
+  const [channel, setChannel] = useState<'parent' | 'staff'>(initialChannel)
   const attachments = useAttachments()
   const endRef = useRef<HTMLDivElement>(null)
 
-  const thread = useMemo(() => messages.filter(m => m.studentId === studentId), [messages, studentId])
-  const unread = unreadCount(studentId)
+  const thread = useMemo(() => messages.filter(m => m.studentId === studentId && (m.channel === 'staff') === (channel === 'staff')), [messages, studentId, channel])
+  const unreadInChannel = unreadCount(studentId, channel)
+  const unreadParent = unreadCount(studentId, 'parent')
+  const unreadStaff = unreadCount(studentId, 'staff')
 
   const readRef = useRef(markThreadRead)
   readRef.current = markThreadRead
   useEffect(() => {
-    if (unread > 0) void readRef.current(studentId)
-  }, [unread, studentId])
+    if (unreadInChannel > 0) void readRef.current(studentId, channel)
+  }, [unreadInChannel, studentId, channel])
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'end' })
@@ -116,13 +140,14 @@ function ThreadView({ studentId, onBack }: { studentId: string; onBack?: () => v
 
   if (!me || !student) return null
   const isAdmin = me.role === 'admin'
-  const canWrite = !student.archived
+  const canWrite = !student.archived && me.role !== 'counselor'
+  const isStaff = me.role === 'admin' || me.role === 'teacher'
 
   const send = async () => {
     if (sending || attachments.busy) return
     setSending(true)
     try {
-      await sendMessage({ studentId, text, files: attachments.items })
+      await sendMessage({ studentId, text, files: attachments.items, channel: channel === 'staff' ? 'staff' : undefined })
       setText('')
       attachments.clear()
     } catch (error) {
@@ -137,9 +162,19 @@ function ThreadView({ studentId, onBack }: { studentId: string; onBack?: () => v
     <>
       <Header title={student.name} role={me.role} onBack={onBack} />
       <div className="thread-meta">
-        Veli: <strong>{userById(student.parentId)?.name ?? '—'}</strong> · Öğretmen: <strong>{userById(student.teacherId)?.name ?? '—'}</strong>
+        Veli: <strong>{userById(student.parentId)?.name ?? '—'}</strong> · Öğretmen: <strong>{teachersOf(student).map(id => userById(id)?.name).filter(Boolean).join(', ') || '—'}</strong>
         {isAdmin && <span className="badge badge-orange">Tüm mesajlar yönetici tarafından görülebilir</span>}
       </div>
+      {isStaff && (
+        <Segmented
+          value={channel}
+          onChange={setChannel}
+          options={[
+            { value: 'parent', label: `👨‍👩‍👧 Veli ile${unreadParent > 0 ? ` (${unreadParent})` : ''}` },
+            { value: 'staff', label: `🔒 Yönetim ile${unreadStaff > 0 ? ` (${unreadStaff})` : ''}` },
+          ]}
+        />
+      )}
       <div className="thread-wrap">
         <div className="thread" aria-live="polite">
           {thread.length === 0 && <Empty icon="💬" title="Henüz mesaj yok" hint="İlk mesajı siz yazın." />}
@@ -155,7 +190,7 @@ function ThreadView({ studentId, onBack }: { studentId: string; onBack?: () => v
                 {showDay && <div className="day-sep">{day}</div>}
                 <div className={'bubble-row' + (own ? ' own' : '')}>
                   <div className={'bubble' + (own ? ' own' : '') + (message.archived ? ' is-archived' : '')}>
-                    {!own && <span className="bubble-name">{message.senderName} · {message.senderRole === 'admin' ? 'Yönetici' : message.senderRole === 'teacher' ? 'Öğretmen' : 'Veli'}</span>}
+                    {!own && <span className="bubble-name">{message.senderName} · {roleName(message.senderRole)}</span>}
                     {session ? (
                       <SessionCard session={session} teacherName={message.senderName} media={files} />
                     ) : (
@@ -180,12 +215,19 @@ function ThreadView({ studentId, onBack }: { studentId: string; onBack?: () => v
           <div className="composer">
             <AttachmentPicker items={attachments.items} busy={attachments.busy} errors={attachments.errors} onAdd={attachments.add} onRemove={attachments.remove} />
             <div className="composer-row">
-              <textarea className="input" rows={1} value={text} onChange={event => setText(event.target.value)} placeholder={isAdmin ? 'Müdür olarak yazın…' : 'Mesajınızı yazın…'} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && window.matchMedia('(hover: hover)').matches) { event.preventDefault(); void send() } }} />
+              <textarea
+                className="input"
+                rows={1}
+                value={text}
+                onChange={event => setText(event.target.value)}
+                placeholder={channel === 'staff' ? '🔒 Yalnızca müdür ve öğretmen görür…' : isAdmin ? 'Müdür olarak yazın…' : 'Mesajınızı yazın…'}
+                onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && window.matchMedia('(hover: hover)').matches) { event.preventDefault(); void send() } }}
+              />
               <button className="btn btn-primary send-btn" disabled={sending || attachments.busy || (!text.trim() && attachments.items.length === 0)} onClick={send}>{sending ? '…' : 'Gönder'}</button>
             </div>
           </div>
         ) : (
-          <div className="composer"><p className="media-empty">Bu öğrenci arşivlendi; yeni mesaj gönderilemez.</p></div>
+          <div className="composer"><p className="media-empty">{me.role === 'counselor' ? 'Rehber olarak konuşmaları görüntüleyebilirsiniz.' : 'Bu öğrenci arşivlendi; yeni mesaj gönderilemez.'}</p></div>
         )}
       </div>
     </>
