@@ -149,7 +149,7 @@ function ThreadView({ studentId, initialChannel = 'parent', onBack }: { studentI
 
   if (!me || !student) return null
   const isAdmin = me.role === 'admin'
-  const canWrite = !student.archived && me.role !== 'counselor'
+  const canWrite = !student.archived
   const isStaff = me.role === 'admin' || me.role === 'teacher'
 
   const send = async () => {

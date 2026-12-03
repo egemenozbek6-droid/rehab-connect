@@ -13,8 +13,8 @@ import type { AuditCategory, Media, Student, User } from '../types'
 
 const categoryLabel: Record<AuditCategory, string> = { giris: 'Giriş', mesaj: 'Mesaj', seans: 'Seans', medya: 'Medya', yonetim: 'Yönetim' }
 
-export function AdminHome({ onAudit, onGallery }: { onAudit: () => void; onGallery: () => void }) {
-  const { users, students, sessions, media, audit, announce } = useStore()
+export function AdminHome({ onAudit, onGallery, onGo }: { onAudit: () => void; onGallery: () => void; onGo: (tab: 'archive' | 'messages' | 'manage' | 'report') => void }) {
+  const { me, users, students, sessions, media, audit, announce } = useStore()
   const toast = useToast()
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -56,45 +56,65 @@ export function AdminHome({ onAudit, onGallery }: { onAudit: () => void; onGalle
     }
   }
 
+  const today = new Date().toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' })
+  const maxCount = Math.max(1, ...teacherSummary.map(t => t.sessionCount))
+
   return (
     <>
       <Header title="Yönetici Paneli" role="admin" />
       <div className="content">
-        <AttentionPanel />
-        <div className="stat-grid">
-          <div className="stat"><strong>{stats.teachers}</strong><span>Öğretmen</span></div>
-          <div className="stat"><strong>{stats.parents}</strong><span>Veli</span></div>
-          <div className="stat"><strong>{stats.students}</strong><span>Öğrenci</span></div>
-          <div className="stat"><strong>{stats.sessionsThisMonth}</strong><span>Bu ay seans</span></div>
+        <div className="dash-hero">
+          <h2>Merhaba, {me?.name.split(' ')[0] ?? 'Müdür'} 👋</h2>
+          <p>{today} · Bu ay {stats.sessionsThisMonth} seans girildi</p>
         </div>
+
+        <div className="tiles">
+          <div className="tile tile-a"><span>👩‍🏫 Öğretmen</span><strong>{stats.teachers}</strong></div>
+          <div className="tile tile-b"><span>🧒 Öğrenci</span><strong>{stats.students}</strong></div>
+          <div className="tile tile-c"><span>👪 Veli</span><strong>{stats.parents}</strong></div>
+          <div className="tile tile-d"><span>📚 Bu ay seans</span><strong>{stats.sessionsThisMonth}</strong></div>
+        </div>
+
+        <div className="quick">
+          <button onClick={() => onGo('manage')}><span>➕</span>Yeni kayıt</button>
+          <button onClick={() => onGo('archive')}><span>🗂️</span>Arşiv</button>
+          <button onClick={() => onGo('messages')}><span>💬</span>Mesajlar</button>
+          <button onClick={() => onGo('report')}><span>📄</span>Rapor</button>
+        </div>
+
+        <AttentionPanel />
+
+        <h3 className="section-heading">👩‍🏫 Bu ay öğretmen seans özeti</h3>
+        <div className="card activity">
+          {teacherSummary.length === 0 && <p className="card-sub" style={{ padding: '8px 0' }}>Kayıtlı öğretmen yok.</p>}
+          {teacherSummary.map(({ teacher, studentCount, sessionCount }) => (
+            <div className="list-item" key={teacher.id} style={{ display: 'block' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: 14 }}>{teacher.name}</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{teacher.title ?? 'Öğretmen'} · {studentCount} öğrenci</div>
+                </div>
+                <span className="badge badge-blue" style={{ marginLeft: 'auto' }}>{sessionCount} seans</span>
+              </div>
+              <div className="bar"><i style={{ width: `${Math.round((sessionCount / maxCount) * 100)}%` }} /></div>
+            </div>
+          ))}
+        </div>
+
+        <details className="card">
+          <summary className="card-title">📢 Duyuru yayınla</summary>
+          <textarea className="input" rows={2} placeholder="Tüm veli ve öğretmenlere görünecek duyuru" value={text} onChange={event => setText(event.target.value)} />
+          <button className="btn btn-primary" disabled={busy || !text.trim()} onClick={send}>{busy ? 'Yayınlanıyor…' : 'Duyuruyu yayınla'}</button>
+        </details>
+
         <button className="audit-entry" onClick={onGallery}>
           <span className="audit-entry-icon">🖼️</span>
           <span><strong>Medya arşivi</strong><small>{stats.media} dosya · {formatSize(stats.mediaSize)}</small></span>
         </button>
 
-        <h3 className="section-heading">Bu ay öğretmen seans özeti</h3>
-        <div className="card activity">
-          {teacherSummary.length === 0 && <p className="card-sub" style={{ padding: '8px 0' }}>Kayıtlı öğretmen yok.</p>}
-          {teacherSummary.map(({ teacher, studentCount, sessionCount }) => (
-            <div className="list-item" key={teacher.id}>
-              <div>
-                <div style={{ fontWeight: 600, fontSize: 14 }}>{teacher.name}</div>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{teacher.title ?? 'Öğretmen'} · {studentCount} öğrenci</div>
-              </div>
-              <span className="badge badge-blue" style={{ marginLeft: 'auto' }}>{sessionCount} seans</span>
-            </div>
-          ))}
-        </div>
-
-        <h3 className="section-heading">Duyuru yayınla</h3>
-        <div className="card">
-          <textarea className="input" rows={2} placeholder="Tüm veli ve öğretmenlere görünecek duyuru…" value={text} onChange={event => setText(event.target.value)} />
-          <button className="btn btn-primary" disabled={busy || !text.trim()} onClick={send}>{busy ? 'Yayınlanıyor…' : 'Duyuruyu yayınla'}</button>
-        </div>
-
         <h3 className="section-heading">Son aktiviteler</h3>
         <div className="card activity">
-          {audit.filter(a => a.category !== 'giris').slice(0, 8).map(entry => (
+          {audit.filter(a => a.category !== 'giris').slice(0, 5).map(entry => (
             <div className="activity-row" key={entry.id}>
               <span className={'dot dot-' + entry.category} aria-hidden="true" />
               <div>

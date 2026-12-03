@@ -327,7 +327,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
     sendMessage: async ({ studentId, text, files, channel }) => {
       const user = requireMe()
-      if (user.role === 'counselor') throw new Error('Rehber hesabı mesajları sadece görüntüleyebilir.')
       if (channel === 'staff' && user.role !== 'admin' && user.role !== 'teacher') throw new Error('Bu yazışmaya erişim yetkiniz yok.')
       const student = latest.current.students.find(s => s.id === studentId)
       if (!canAccessStudent(user, student)) throw new Error('Bu konuşmaya erişim yetkiniz yok.')

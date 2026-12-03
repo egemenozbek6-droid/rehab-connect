@@ -46,12 +46,6 @@ export function AttentionPanel() {
     .filter(x => !x.at || Date.now() - new Date(x.at).getTime() > 14 * 86_400_000)
     .map(x => `${x.u.name}${x.at ? ` · son giriş ${Math.floor((Date.now() - new Date(x.at).getTime()) / 86_400_000)} gün önce` : ' · hiç giriş yapmadı'}`)
 
-  const teacherSummary = users
-    .filter(u => u.role === 'teacher' && !u.archived)
-    .map(u => ({ n: u.name, c: monthly.filter(x => x.teacherId === u.id).length, st: active.filter(s => teachersOf(s).includes(u.id)).length }))
-    .sort((a, b) => a.c - b.c)
-    .map(x => `${x.n}: ${x.c} seans · ${x.st} öğrenci`)
-
   return (
     <>
       <h3 className="section-heading">⚠️ Dikkat gerektirenler</h3>
@@ -59,7 +53,6 @@ export function AttentionPanel() {
       <Block icon="⏳" title="Aylık hakkı dolmak üzere (resmi)" items={nearLimit} empty="Hakkı dolmak üzere olan yok." />
       <Block icon="🏠" title="Ev çalışması sürekli yapılamıyor" items={hwIssue} empty="Sorunlu görünen yok." />
       <Block icon="📵" title="14 gündür giriş yapmayan veliler" items={inactive} empty="Tüm veliler yakın zamanda girmiş." />
-      <Block icon="👩‍🏫" title="Öğretmenlerin bu ayki seans özeti (az olandan çoğa)" items={teacherSummary} empty="Öğretmen yok." />
     </>
   )
 }

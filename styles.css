@@ -222,3 +222,19 @@ textarea.input { resize: vertical; font-family: inherit; }
   #root{max-width:1000px;height:100dvh;min-height:0;border-radius:0;box-shadow:none;margin:0 auto}
   .status-bar{display:none}
 }
+
+/* Müdür paneli */
+.dash-hero{background:linear-gradient(135deg,#1e3a8a,#6d28d9);color:#fff;border-radius:18px;padding:18px;margin-bottom:12px}
+.dash-hero h2{margin:0 0 4px;font-size:20px}
+.dash-hero p{margin:0;opacity:.85;font-size:13px}
+.tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:12px}
+.tile{border-radius:14px;padding:14px;background:#fff;border:1px solid var(--border);display:flex;flex-direction:column;gap:6px}
+.tile strong{font-size:28px;line-height:1}
+.tile span{font-size:12px;color:var(--text-muted)}
+.tile-a{border-top:4px solid #3b82f6}.tile-b{border-top:4px solid #10b981}.tile-c{border-top:4px solid #f59e0b}.tile-d{border-top:4px solid #8b5cf6}
+.quick{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+.quick button{background:#fff;border:1px solid var(--border);border-radius:14px;padding:12px 4px;font-size:12px;font-weight:600;display:flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer}
+.quick button span{font-size:22px}
+.bar{height:6px;border-radius:99px;background:#e2e8f0;overflow:hidden;margin-top:8px}
+.bar i{display:block;height:100%;background:#6366f1;border-radius:99px}
+@media (min-width:900px){.tiles{grid-template-columns:repeat(4,1fr)}}
