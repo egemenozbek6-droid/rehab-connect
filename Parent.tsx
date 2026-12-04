@@ -3,7 +3,9 @@ import { useStore } from '../store'
 import { MediaStrip } from '../components/MediaViews'
 import { SessionCard } from '../components/SessionCard'
 import { Empty, Header, Segmented } from '../components/ui'
-import { fmtDate } from '../lib/dates'
+import { fmtDate, currentMonthKey, monthKeyOf } from '../lib/dates'
+import { DashHero, Tiles, todayLabel } from '../components/Dash'
+import { GuidanceItem } from './Guidance'
 import { Announcements } from './Messages'
 
 function useChild() {
@@ -20,7 +22,7 @@ function ChildPicker({ children, value, onChange }: { children: { id: string; na
 }
 
 export function ParentHome({ go }: { go: (tab: 'sessions' | 'messages') => void }) {
-  const { me, sessions, media, userById, unreadCount, setHomeworkStatus } = useStore()
+  const { me, sessions, media, guidance, userById, unreadCount, setHomeworkStatus } = useStore()
   const { children, child, setSelected } = useChild()
   if (!me) return null
 
@@ -37,11 +39,22 @@ export function ParentHome({ go }: { go: (tab: 'sessions' | 'messages') => void 
   const latest = childSessions[0]
   const childMedia = media.filter(m => m.studentId === child.id).slice(0, 8)
   const unread = unreadCount(child.id)
+  const monthSessions = childSessions.filter(x => monthKeyOf(x.createdAt) === currentMonthKey())
+  const withHw = childSessions.filter(x => x.homework)
+  const hwDone = withHw.filter(x => x.homeworkStatus === 'done').length
+  const childNotes = guidance.filter(g => g.studentId === child.id)
 
   return (
     <>
       <Header title={`Merhaba, ${me.name.split(' ')[0]}`} role="parent" />
       <div className="content">
+        <DashHero title={`Merhaba, ${me.name.split(' ')[0]} 👋`} subtitle={`${todayLabel()} · ${child.name}`} />
+        <Tiles items={[
+          { icon: '📚', label: 'Bu ay ders', value: monthSessions.length },
+          { icon: '💬', label: 'Yeni mesaj', value: unread },
+          { icon: '🏠', label: 'Ev çalışması', value: withHw.length ? `${hwDone}/${withHw.length}` : '—' },
+          { icon: '📝', label: 'Rehber notu', value: childNotes.length },
+        ]} />
         <Announcements />
         <ChildPicker children={children} value={child.id} onChange={setSelected} />
         <div className="card">
@@ -65,6 +78,13 @@ export function ParentHome({ go }: { go: (tab: 'sessions' | 'messages') => void 
           <button className="btn btn-primary big-btn" onClick={() => go('messages')}>💬 Öğretmene yaz{unread > 0 ? ` (${unread} yeni)` : ''}</button>
           <button className="btn btn-outline big-btn" onClick={() => go('sessions')}>📚 Derslerimiz</button>
         </div>
+
+        {childNotes.length > 0 && (
+          <>
+            <h3 className="section-heading">📝 Rehber öğretmenden notlar</h3>
+            {childNotes.slice(0, 3).map(g => <GuidanceItem key={g.id} g={g} canManage={false} />)}
+          </>
+        )}
 
         {childMedia.length > 0 && (
           <>

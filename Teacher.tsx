@@ -3,23 +3,56 @@ import { useState } from 'react'
 import { useStore } from '../store'
 import { AttachmentPicker } from '../components/MediaViews'
 import { Avatar, Empty, Header } from '../components/ui'
-import { MAX_MODULES_PER_SESSION, MONTHLY_SESSION_LIMIT } from '../lib/dates'
+import { MAX_MODULES_PER_SESSION, MONTHLY_SESSION_LIMIT, currentMonthKey, monthKeyOf } from '../lib/dates'
+import { DashHero, Quick, Tiles, todayLabel } from '../components/Dash'
+import { GuidanceItem } from './Guidance'
 import { moduleCatalog } from '../lib/catalog'
 import { useAttachments } from '../lib/useAttachments'
 import { useToast } from '../lib/toastContext'
 import type { ModulePick } from '../types'
 import { Announcements } from './Messages'
 
-export function TeacherHome({ onSession, onMessage }: { onSession: (studentId: string) => void; onMessage: (studentId: string) => void }) {
-  const { me, students, sessions, monthlyCount, unreadCount, userById } = useStore()
+export function TeacherHome({ onSession, onMessage, onGo }: { onSession: (studentId: string) => void; onMessage: (studentId: string) => void; onGo: (tab: 'session' | 'messages' | 'report') => void }) {
+  const { me, students, sessions, guidance, monthlyCount, unreadCount, userById } = useStore()
+  const [q, setQ] = useState('')
   if (!me) return null
-  const mine = students.filter(s => !s.archived && teachersOf(s).includes(me.id))
+  const mineAll = students.filter(s => !s.archived && teachersOf(s).includes(me.id))
+  const term = q.trim().toLocaleLowerCase('tr-TR')
+  const mine = mineAll.filter(s => !term || `${s.name} ${userById(s.parentId)?.name ?? ''}`.toLocaleLowerCase('tr-TR').includes(term))
+  const mySessions = sessions.filter(x => x.teacherId === me.id && !x.archived && monthKeyOf(x.createdAt) === currentMonthKey())
+  const doneIds = new Set(mySessions.map(x => x.studentId))
+  const missing = mineAll.filter(s => !doneIds.has(s.id))
   return (
     <>
       <Header title="Öğretmen Paneli" role="teacher" />
       <div className="content">
+        <DashHero title={`Merhaba, ${me.name.split(' ')[0]} 👋`} subtitle={`${todayLabel()} · Bu ay ${mySessions.length} seans girdiniz`} />
+        <Tiles items={[
+          { icon: '🧒', label: 'Öğrencim', value: mineAll.length },
+          { icon: '📚', label: 'Bu ay seans', value: mySessions.length },
+          { icon: '📭', label: 'Seansı girilmemiş', value: missing.length },
+          { icon: '💬', label: 'Okunmamış', value: unreadCount() },
+        ]} />
+        <Quick items={[
+          { icon: '➕', label: 'Seans gir', onClick: () => onGo('session') },
+          { icon: '💬', label: 'Mesajlar', onClick: () => onGo('messages'), badge: unreadCount() },
+          { icon: '📄', label: 'Rapor', onClick: () => onGo('report') },
+        ]} />
         <Announcements />
+        {guidance.length > 0 && (
+          <>
+            <h3 className="section-heading">📝 Rehberden notlar</h3>
+            {guidance.slice(0, 3).map(g => <GuidanceItem key={g.id} g={g} studentName={mineAll.find(x => x.id === g.studentId)?.name} canManage={false} />)}
+          </>
+        )}
+        {missing.length > 0 && (
+          <div className="card">
+            <div className="card-title">📭 Bu ay seansı girilmemiş öğrenciler</div>
+            <div className="card-sub">{missing.slice(0, 8).map(x => x.name).join(', ')}{missing.length > 8 ? ` … +${missing.length - 8}` : ''}</div>
+          </div>
+        )}
         <h3 className="section-heading">Öğrencilerim ({mine.length})</h3>
+        {mineAll.length > 6 && <input className="input" type="search" placeholder="Öğrenci veya veli ara…" value={q} onChange={e => setQ(e.target.value)} />}
         {mine.length === 0 && <Empty icon="🧒" title="Size atanmış öğrenci yok" hint="Yönetici öğrenci atadığında burada görünür." />}
         {mine.map(student => {
           const count = monthlyCount(student.id, me.id)

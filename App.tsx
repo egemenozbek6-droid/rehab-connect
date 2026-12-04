@@ -6,6 +6,7 @@ import { StoreProvider, useStore } from './store'
 import { ToastHost } from './components/ToastHost'
 import { AdminAudit, AdminGallery, AdminHome, AdminManage } from './screens/Admin'
 import { ArchiveScreen } from './screens/Archive'
+import { CounselorHome, GuidanceScreen } from './screens/Guidance'
 import { LoginScreen } from './screens/Login'
 import { MessagesScreen } from './screens/Messages'
 import { ParentHome, ParentSessions } from './screens/Parent'
@@ -13,7 +14,7 @@ import { ReportScreen } from './screens/Report'
 import { ProfileScreen } from './screens/Profile'
 import { TeacherHome, TeacherSession } from './screens/Teacher'
 
-type Tab = 'archive' | 'report' | 'home' | 'sessions' | 'session' | 'messages' | 'gallery' | 'manage' | 'audit' | 'profile'
+type Tab = 'guidance' | 'archive' | 'report' | 'home' | 'sessions' | 'session' | 'messages' | 'gallery' | 'manage' | 'audit' | 'profile'
 
 function Clock() {
   const [now, setNow] = useState(() => new Date())
@@ -57,9 +58,10 @@ function Shell() {
         ]
       : me.role === 'counselor'
         ? [
-            { tab: 'home', icon: '🗂️', label: 'Öğrenciler' },
+            { tab: 'home', icon: '🏠', label: 'Panel' },
+            { tab: 'archive', icon: '🗂️', label: 'Öğrenciler' },
+            { tab: 'guidance', icon: '📝', label: 'Kayıtlar' },
             { tab: 'messages', icon: '💬', label: 'Mesajlar', badge: unreadCount() },
-            { tab: 'report', icon: '📄', label: 'Rapor' },
             { tab: 'profile', icon: '👤', label: 'Profil' },
           ]
       : me.role === 'teacher'
@@ -88,14 +90,15 @@ function Shell() {
 
       {me.role === 'parent' && tab === 'home' && <ParentHome go={next => open(next)} />}
       {me.role === 'parent' && tab === 'sessions' && <ParentSessions />}
-      {me.role === 'teacher' && tab === 'home' && <TeacherHome onSession={id => open('session', id)} onMessage={id => open('messages', id)} />}
+      {me.role === 'teacher' && tab === 'home' && <TeacherHome onSession={id => open('session', id)} onMessage={id => open('messages', id)} onGo={t => open(t)} />}
       {me.role === 'teacher' && tab === 'session' && <TeacherSession initialStudentId={focusStudent} />}
       {me.role === 'admin' && tab === 'home' && <AdminHome onAudit={() => open('audit')} onGallery={() => open('gallery')} onGo={t => open(t)} />}
       {me.role === 'admin' && tab === 'gallery' && <AdminGallery />}
       {me.role === 'admin' && tab === 'manage' && <AdminManage />}
       {me.role === 'admin' && tab === 'audit' && <AdminAudit onBack={() => open('home')} />}
-      {me.role === 'counselor' && tab === 'home' && <ArchiveScreen />}
-      {me.role === 'admin' && tab === 'archive' && <ArchiveScreen />}
+      {me.role === 'counselor' && tab === 'home' && <CounselorHome onGo={t => open(t)} />}
+      {(me.role === 'admin' || me.role === 'counselor') && tab === 'archive' && <ArchiveScreen />}
+      {(me.role === 'counselor' || me.role === 'admin') && tab === 'guidance' && <GuidanceScreen />}
       {tab === 'messages' && <MessagesScreen key={focusStudent ?? 'all'} focusStudentId={focusStudent} />}
       {tab === 'report' && me.role !== 'parent' && <ReportScreen />}
       {tab === 'profile' && <ProfileScreen />}

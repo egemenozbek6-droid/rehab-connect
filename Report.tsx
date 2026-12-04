@@ -1,3 +1,5 @@
+import { teachersOf } from '../lib/access'
+import { downloadBlob } from '../lib/media'
 import { useState } from 'react'
 import { useStore } from '../store'
 import { Header } from '../components/ui'
@@ -13,7 +15,7 @@ const monthLabel = (key: string) => new Date(key + '-01T12:00:00').toLocaleDateS
 
 export function ReportScreen() {
   const { me, students, sessions, userById } = useStore()
-  const mine = students.filter(s => !s.archived && (me?.role === 'admin' || (me?.role === 'teacher' && s.teacherId === me.id) || (me?.role === 'parent' && s.parentId === me.id)))
+  const mine = students.filter(s => !s.archived && (me?.role === 'admin' || me?.role === 'counselor' || (me?.role === 'teacher' && teachersOf(s).includes(me.id)) || (me?.role === 'parent' && s.parentId === me.id)))
   const [studentId, setStudentId] = useState(mine[0]?.id ?? '')
   const student = mine.find(s => s.id === studentId)
   const all = sessions.filter(s => s.studentId === studentId && !s.archived)
@@ -38,6 +40,15 @@ export function ReportScreen() {
             {months.map(m => <option key={m} value={m}>{monthLabel(m)}</option>)}
           </select>
           <button className="btn btn-primary" disabled={!student} onClick={() => window.print()}>🖨️ Yazdır / PDF kaydet</button>
+          {me?.role !== 'parent' && (
+            <button className="btn btn-outline" style={{ marginTop: 8 }} onClick={() => {
+              const rows = sessions.filter(x => !x.archived && monthOf(x.createdAt) === month).sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+              const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`
+              const head = ['Tarih', 'Öğrenci', 'Veli', 'Öğretmen', 'Branş', 'Modüller', 'İlerleme %', 'Ev çalışması', 'Ev çalışması durumu']
+              const body = rows.map(x => [new Date(x.createdAt).toLocaleDateString('tr-TR'), students.find(s => s.id === x.studentId)?.name ?? '', userById(students.find(s => s.id === x.studentId)?.parentId ?? '')?.name ?? '', userById(x.teacherId)?.name ?? '', userById(x.teacherId)?.title ?? '', x.modules.map(m => m.name).join(' + '), x.progress, x.homework, x.homeworkStatus === 'done' ? 'Yapıldı' : x.homeworkStatus === 'not_done' ? 'Yapılamadı' : ''].map(esc).join(';'))
+              downloadBlob(new Blob(['\uFEFF' + [head.map(esc).join(';'), ...body].join('\r\n')], { type: 'text/csv;charset=utf-8' }), `seanslar-${month}.csv`)
+            }}>📊 {monthLabel(month)} tüm seanslar (Excel/CSV)</button>
+          )}
         </div>
 
         {student && (

@@ -1,6 +1,6 @@
 import { hashPassword } from './crypto'
 import { idb } from './idb'
-import type { Announcement, AuditEntry, Message, Session, Student, User } from '../types'
+import type { Announcement, GuidanceNote, AuditEntry, Message, Session, Student, User } from '../types'
 
 const daysAgo = (days: number, hour = 14, minute = 30) => {
   const d = new Date()
@@ -78,6 +78,14 @@ export async function seedIfEmpty(): Promise<boolean> {
   for (const s of sessions) await idb.put('sessions', s)
   for (const m of messages) await idb.put('messages', m)
   for (const a of announcements) await idb.put('announcements', a)
+
+  const dayIso = (offset: number) => { const d = new Date(); d.setDate(d.getDate() + offset); return d.toLocaleDateString('sv-SE') }
+  const guidance: GuidanceNote[] = [
+    { id: 'gd1', studentId: 's1', authorId: 'u-r1', authorName: 'Zeynep Rehber', kind: 'aile', note: 'Aile ile ev çalışması rutini görüşüldü. Haftada 3 gün 15 dakikalık çalışma planlandı.', followUpDate: dayIso(2), followUpDone: false, sharedWithParent: false, sharedWithTeachers: false, createdAt: new Date(Date.now() - 2 * 86_400_000).toISOString() },
+    { id: 'gd2', studentId: 's1', authorId: 'u-r1', authorName: 'Zeynep Rehber', kind: 'bep', note: 'BEP hedefleri güncellendi: sıra bekleme ve göz teması önceliklidir.', sharedWithParent: true, sharedWithTeachers: true, createdAt: new Date(Date.now() - 5 * 86_400_000).toISOString() },
+    { id: 'gd3', studentId: 's2', authorId: 'u-r1', authorName: 'Zeynep Rehber', kind: 'yonlendirme', note: 'Dil gelişimi için KBB kontrolü önerildi, aileye bilgi verildi.', followUpDate: dayIso(-1), followUpDone: false, sharedWithParent: false, sharedWithTeachers: false, createdAt: new Date(Date.now() - 9 * 86_400_000).toISOString() },
+  ]
+  for (const g of guidance) await idb.put('guidance', g)
   for (const l of audit) await idb.put('audit', l)
   return true
 }

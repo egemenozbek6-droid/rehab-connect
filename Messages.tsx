@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../store'
 import { AttachmentPicker, MediaStrip } from '../components/MediaViews'
 import { SessionCard } from '../components/SessionCard'
-import { teachersOf } from '../lib/access'
-import { Avatar, Empty, Header, Segmented, roleName } from '../components/ui'
+import { staffPeerOf, teachersOf } from '../lib/access'
+import { Avatar, Empty, Field, Header, Segmented, Sheet, roleName } from '../components/ui'
 import { fmtDay, fmtTime } from '../lib/dates'
 import { useAttachments } from '../lib/useAttachments'
 import { useToast } from '../lib/toastContext'
@@ -34,6 +34,8 @@ export function MessagesScreen({ focusStudentId }: { focusStudentId: string | nu
   const [query, setQuery] = useState('')
   const [scope, setScope] = useState<'all' | 'unread' | 'staff'>('all')
   const [teacherFilter, setTeacherFilter] = useState('all')
+  const [composing, setComposing] = useState(false)
+  const [openChannel, setOpenChannel] = useState<'parent' | 'staff'>('parent')
 
   const list = useMemo(() => {
     const visible = me?.role === 'admin' ? students : students.filter(s => !s.archived)
@@ -50,6 +52,7 @@ export function MessagesScreen({ focusStudentId }: { focusStudentId: string | nu
     }
     return visible
       .map(student => ({ student, last: lastBy.get(student.id), unread: unreadMap.get(student.id) ?? 0 }))
+      .filter(({ last }) => last || query.trim())
       .filter(({ student }) => teacherFilter === 'all' || teachersOf(student).includes(teacherFilter))
       .filter(({ student, unread }) => scope === 'all' || (scope === 'unread' ? unread > 0 : staffSet.has(student.id)))
       .filter(({ student }) => {
@@ -66,13 +69,14 @@ export function MessagesScreen({ focusStudentId }: { focusStudentId: string | nu
   const activeId = openId ?? autoOpen
 
   if (activeId) {
-    return <ThreadView studentId={activeId} initialChannel={scope === 'staff' ? 'staff' : 'parent'} onBack={autoOpen ? undefined : () => setOpenId(null)} />
+    return <ThreadView studentId={activeId} initialChannel={openChannel === 'staff' || scope === 'staff' ? 'staff' : 'parent'} onBack={autoOpen ? undefined : () => setOpenId(null)} />
   }
 
   return (
     <>
       <Header title={me.role === 'admin' ? 'Tüm Konuşmalar' : 'Mesajlar'} role={me.role} />
       <div className="content">
+        {me.role !== 'parent' && <button className="btn btn-primary" style={{ marginBottom: 12 }} onClick={() => setComposing(true)}>✏️ Mesaj oluştur</button>}
         <Segmented value={scope} onChange={setScope} options={[{ value: 'all', label: 'Hepsi' }, { value: 'unread', label: 'Okunmamış' }, ...(me.role === 'admin' || me.role === 'teacher' ? [{ value: 'staff' as const, label: '🔒 Özel' }] : [])]} />
         {(me.role === 'admin' || me.role === 'counselor') && (
           <select className="input" aria-label="Öğretmene göre filtrele" value={teacherFilter} onChange={e => setTeacherFilter(e.target.value)}>
@@ -84,7 +88,7 @@ export function MessagesScreen({ focusStudentId }: { focusStudentId: string | nu
         {(me.role === 'admin' || me.role === 'counselor' || me.role === 'teacher') && (
           <input className="input" type="search" placeholder="Öğrenci, veli veya öğretmen ara…" value={query} onChange={event => setQuery(event.target.value)} />
         )}
-        {list.length === 0 && <Empty icon="💬" title="Konuşma bulunamadı" hint={me.role === 'admin' ? 'Aramayı değiştirin veya Yönetim sekmesinden öğrenci ekleyin.' : 'Size atanmış öğrenci olduğunda konuşmalar burada görünür.'} />}
+        {list.length === 0 && <Empty icon="💬" title="Konuşma bulunamadı" hint={me.role === 'parent' ? 'Öğretmeniniz yazdığında burada görünür.' : 'Yeni bir konuşma başlatmak için "Mesaj oluştur"a basın veya öğrenci adıyla arayın.'} />}
         {list.slice(0, shown).map(({ student, last, unread }) => {
           const teacherNames = teachersOf(student).map(id => userById(id)?.name).filter(Boolean).join(', ') || '—'
           return (
@@ -110,7 +114,41 @@ export function MessagesScreen({ focusStudentId }: { focusStudentId: string | nu
         })}
         {list.length > shown && <button className="btn btn-outline" onClick={() => setShown(n => n + 50)}>Daha fazla göster ({list.length - shown} konuşma daha)</button>}
       </div>
+      {composing && <NewMessageSheet onClose={() => setComposing(false)} onPick={(id, channel) => { setComposing(false); setOpenChannel(channel); setOpenId(id) }} />}
     </>
+  )
+}
+
+function NewMessageSheet({ onClose, onPick }: { onClose: () => void; onPick: (studentId: string, channel: 'parent' | 'staff') => void }) {
+  const { me, students, userById } = useStore()
+  const [q, setQ] = useState('')
+  const term = q.trim().toLocaleLowerCase('tr-TR')
+  const matches = students
+    .filter(s => !s.archived && (!term || `${s.name} ${userById(s.parentId)?.name ?? ''} ${teachersOf(s).map(id => userById(id)?.name ?? '').join(' ')}`.toLocaleLowerCase('tr-TR').includes(term)))
+    .slice(0, 12)
+  const canStaff = me?.role === 'admin' || me?.role === 'teacher'
+  return (
+    <Sheet title="Yeni mesaj" onClose={onClose}>
+      <Field label="Öğrenci, veli veya öğretmen ara">
+        <input className="input" type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Örn. Ali Demir" autoFocus />
+      </Field>
+      {matches.length === 0 && <p className="card-sub">Eşleşen öğrenci yok.</p>}
+      {matches.map(s => (
+        <div className="card" key={s.id}>
+          <div className="student-row">
+            <Avatar name={s.name} />
+            <div className="student-row-main">
+              <div className="card-title">{s.name}</div>
+              <div className="card-sub">Veli: {userById(s.parentId)?.name ?? '—'} · Öğretmen: {teachersOf(s).map(id => userById(id)?.name).filter(Boolean).join(', ') || '—'}</div>
+            </div>
+          </div>
+          <div className="btn-row" style={{ marginTop: 8 }}>
+            <button className="btn btn-primary btn-sm" onClick={() => onPick(s.id, 'parent')}>💬 Veli ile</button>
+            {canStaff && <button className="btn btn-outline btn-sm" onClick={() => onPick(s.id, 'staff')}>🔒 {me?.role === 'admin' ? 'Öğretmenle özel' : 'Yönetimle özel'}</button>}
+          </div>
+        </div>
+      ))}
+    </Sheet>
   )
 }
 
@@ -132,7 +170,15 @@ function ThreadView({ studentId, initialChannel = 'parent', onBack }: { studentI
   const attachments = useAttachments()
   const endRef = useRef<HTMLDivElement>(null)
 
-  const thread = useMemo(() => messages.filter(m => m.studentId === studentId && (m.channel === 'staff') === (channel === 'staff')), [messages, studentId, channel])
+  const teacherIds = student ? teachersOf(student) : []
+  const [peerPick, setPeerPick] = useState<string | null>(null)
+  // Özel yazışmada karşı taraf: öğretmen kendisi, müdür ise seçtiği öğretmen.
+  const peerId = me?.role === 'teacher' ? me.id : (peerPick && teacherIds.includes(peerPick) ? peerPick : teacherIds[0])
+
+  const thread = useMemo(
+    () => messages.filter(m => m.studentId === studentId && (channel === 'staff' ? m.channel === 'staff' && staffPeerOf(m, student) === peerId : m.channel !== 'staff')),
+    [messages, studentId, channel, peerId, student],
+  )
   const unreadInChannel = unreadCount(studentId, channel)
   const unreadParent = unreadCount(studentId, 'parent')
   const unreadStaff = unreadCount(studentId, 'staff')
@@ -156,7 +202,7 @@ function ThreadView({ studentId, initialChannel = 'parent', onBack }: { studentI
     if (sending || attachments.busy) return
     setSending(true)
     try {
-      await sendMessage({ studentId, text, files: attachments.items, channel: channel === 'staff' ? 'staff' : undefined })
+      await sendMessage({ studentId, text, files: attachments.items, channel: channel === 'staff' ? 'staff' : undefined, staffTeacherId: channel === 'staff' && isAdmin ? peerId : undefined })
       setText('')
       attachments.clear()
     } catch (error) {
@@ -183,6 +229,9 @@ function ThreadView({ studentId, initialChannel = 'parent', onBack }: { studentI
             { value: 'staff', label: `🔒 Yönetim ile${unreadStaff > 0 ? ` (${unreadStaff})` : ''}` },
           ]}
         />
+      )}
+      {isAdmin && channel === 'staff' && teacherIds.length > 1 && (
+        <Segmented value={peerId ?? ''} onChange={setPeerPick} options={teacherIds.map(id => ({ value: id, label: userById(id)?.name.split(' ')[0] ?? '—' }))} />
       )}
       <div className="thread-wrap">
         <div className="thread" aria-live="polite">

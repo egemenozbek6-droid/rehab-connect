@@ -3,7 +3,8 @@ import { useStore } from '../store'
 import { Lightbox, MediaThumb } from '../components/MediaViews'
 import { SessionCard } from '../components/SessionCard'
 import { Avatar, Empty, Field, Header, Segmented, Sheet, roleName } from '../components/ui'
-import { teachersOf } from '../lib/access'
+import { isLimited, teachersOf } from '../lib/access'
+import { ImportSheet } from './Import'
 import { AttentionPanel } from './Attention'
 import { currentMonthKey, fmtDateTime, monthKeyOf } from '../lib/dates'
 import { storageEstimate } from '../lib/idb'
@@ -11,7 +12,7 @@ import { formatSize } from '../lib/media'
 import { useToast } from '../lib/toastContext'
 import type { AuditCategory, Media, Student, User } from '../types'
 
-const categoryLabel: Record<AuditCategory, string> = { giris: 'Giriş', mesaj: 'Mesaj', seans: 'Seans', medya: 'Medya', yonetim: 'Yönetim' }
+const categoryLabel: Record<AuditCategory, string> = { giris: 'Giriş', mesaj: 'Mesaj', seans: 'Seans', medya: 'Medya', yonetim: 'Yönetim', rehberlik: 'Rehberlik' }
 
 export function AdminHome({ onAudit, onGallery, onGo }: { onAudit: () => void; onGallery: () => void; onGo: (tab: 'archive' | 'messages' | 'manage' | 'report') => void }) {
   const { me, users, students, sessions, media, audit, announce } = useStore()
@@ -197,6 +198,9 @@ export function AdminManage() {
   const [tab, setTab] = useState<ManageTab>('students')
   const [limit, setLimit] = useState(50)
   const [q, setQ] = useState('')
+  const [importing, setImporting] = useState(false)
+  const [teacherF, setTeacherF] = useState('all')
+  const [kindF, setKindF] = useState<'all' | 'official' | 'private'>('all')
   const [form, setForm] = useState<{ kind: ManageTab; id?: string } | null>(null)
 
   const archive = async (kind: 'user' | 'student', id: string, archived: boolean) => {
@@ -214,7 +218,10 @@ export function AdminManage() {
   const teachers = users.filter(u => u.role === 'teacher' && (!term || norm(`${u.name} ${u.title ?? ''}`).includes(term)))
   const counselors = users.filter(u => u.role === 'counselor' && (!term || norm(u.name).includes(term)))
   const parents = users.filter(u => u.role === 'parent' && (!term || norm(u.name).includes(term)))
-  const allFiltered = students.filter(s => !term || norm(`${s.name} ${userById(s.parentId)?.name ?? ''}`).includes(term))
+  const allFiltered = students
+    .filter(s => teacherF === 'all' || teachersOf(s).includes(teacherF))
+    .filter(s => kindF === 'all' || (kindF === 'private') === !isLimited(s))
+    .filter(s => !term || norm(`${s.name} ${userById(s.parentId)?.name ?? ''}`).includes(term))
   const filteredStudents = allFiltered.slice(0, limit)
 
   const addButtonLabel = {
@@ -242,6 +249,21 @@ export function AdminManage() {
         <button className="btn btn-primary" style={{ marginBottom: 12 }} onClick={() => setForm({ kind: tab })}>
           + {addButtonLabel}
         </button>
+        {tab === 'students' && (
+          <>
+            <button className="btn btn-outline" style={{ marginBottom: 12 }} onClick={() => setImporting(true)}>📥 Toplu yükle (Excel/CSV)</button>
+            <div className="filters">
+              <select className="input" aria-label="Öğretmene göre" value={teacherF} onChange={e => setTeacherF(e.target.value)}>
+                <option value="all">Tüm öğretmenler</option>
+                {users.filter(u => u.role === 'teacher').map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
+              </select>
+              <select className="input" aria-label="Öğrenci türü" value={kindF} onChange={e => setKindF(e.target.value as 'all' | 'official' | 'private')}>
+                <option value="all">Resmi + özel</option><option value="official">Resmi</option><option value="private">Özel</option>
+              </select>
+            </div>
+            <p className="card-sub" style={{ marginBottom: 8 }}>{allFiltered.length} öğrenci listeleniyor</p>
+          </>
+        )}
 
         {tab === 'students' && allFiltered.length > limit && <button className="btn btn-outline" onClick={() => setLimit(l => l + 50)}>İlk {limit} öğrenci gösteriliyor · {allFiltered.length - limit} tane daha göster (ya da aramayı kullanın)</button>}
         {tab === 'students' && filteredStudents.map(student => {
@@ -296,6 +318,7 @@ export function AdminManage() {
         ))}
       </div>
 
+      {importing && <ImportSheet onClose={() => setImporting(false)} />}
       {form && form.kind === 'students' && <StudentForm existing={students.find(s => s.id === form.id)} onClose={() => setForm(null)} />}
       {form && form.kind !== 'students' && (
         <UserForm
