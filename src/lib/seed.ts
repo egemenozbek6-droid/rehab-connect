@@ -1,6 +1,8 @@
 import { hashPassword } from './crypto'
 import { idb } from './idb'
-import type { Announcement, AuditEntry, Message, Session, Student, User } from '../types'
+import { teachersOf } from './access'
+import { ymd } from './dates'
+import type { Announcement, Appointment, GuidanceNote, AuditEntry, Message, Session, Student, User } from '../types'
 
 const daysAgo = (days: number, hour = 14, minute = 30) => {
   const d = new Date()
@@ -28,10 +30,41 @@ async function migrateDemoLogins(users: User[]) {
   }
 }
 
+/** Örnek ek kadro (6 öğretmen, 6 veli, 9 öğrenci) ve haftalık randevu/devam kayıtları. Eksikse ekler, var olan veriye dokunmaz. */
+async function addSampleExtras() {
+  const users = await idb.getAll<User>('users')
+  if (!users.some(u => u.id === 'u-t3')) {
+    const [tp, pp] = await Promise.all([hashPassword('ogretmen123'), hashPassword('veli123')])
+    const teachers = [['u-t3', 'Elif Aksoy', 'elif.aksoy@rehab.com', 'Özel Eğitim Öğretmeni'], ['u-t4', 'Burak Çelik', 'burak.celik@rehab.com', 'Ergoterapist'], ['u-t5', 'Selin Arslan', 'selin.arslan@rehab.com', 'Dil ve Konuşma Terapisti'], ['u-t6', 'Murat Öztürk', 'murat.ozturk@rehab.com', 'Otizm Uzmanı'], ['u-t7', 'Derya Şahin', 'derya.sahin@rehab.com', 'Fizyoterapist'], ['u-t8', 'Can Aydın', 'can.aydin@rehab.com', 'Özel Eğitim Öğretmeni']]
+    const parents = [['u-p4', 'Hülya Güneş', 'hulya.gunes@mail.com'], ['u-p5', 'Kemal Polat', 'kemal.polat@mail.com'], ['u-p6', 'Sevgi Erdem', 'sevgi.erdem@mail.com'], ['u-p7', 'Orhan Tekin', 'orhan.tekin@mail.com'], ['u-p8', 'Leyla Çakır', 'leyla.cakir@mail.com'], ['u-p9', 'Yusuf Koç', 'yusuf.koc@mail.com']]
+    const kids: [string, string, number, string, string, string[], 'official' | 'private'][] = [['s4', 'Defne Güneş', 6, 'u-p4', 'u-t3', [], 'official'], ['s5', 'Mert Polat', 9, 'u-p5', 'u-t4', ['u-t5'], 'official'], ['s6', 'Elif Erdem', 4, 'u-p6', 'u-t5', [], 'official'], ['s7', 'Kaan Tekin', 10, 'u-p7', 'u-t6', [], 'private'], ['s8', 'Nehir Çakır', 7, 'u-p8', 'u-t7', [], 'official'], ['s9', 'Emir Koç', 5, 'u-p9', 'u-t8', ['u-t6'], 'official'], ['s10', 'Asya Güneş', 8, 'u-p4', 'u-t3', ['u-t5'], 'official'], ['s11', 'Ömer Polat', 6, 'u-p5', 'u-t6', [], 'private'], ['s12', 'Ecrin Erdem', 11, 'u-p6', 'u-t4', [], 'official']]
+    for (const [id, name, email, title] of teachers) await idb.put('users', { id, role: 'teacher', name, email, title, passwordHash: tp } satisfies User)
+    for (const [id, name, email] of parents) await idb.put('users', { id, role: 'parent', name, email, passwordHash: pp } satisfies User)
+    for (const [id, name, age, parentId, teacherId, teacherIds, kind] of kids) await idb.put('students', { id, name, age, parentId, teacherId, teacherIds, kind } satisfies Student)
+  }
+  if ((await idb.getAll<Appointment>('appointments')).length === 0) {
+    const students = (await idb.getAll<Student>('students')).filter(s => !s.archived)
+    const monday = new Date(); monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7)); monday.setHours(12, 0, 0, 0)
+    const today = ymd(new Date())
+    const slots = ['09:00', '10:00', '11:00', '13:00', '14:00', '15:00', '16:00']
+    for (const [i, s] of students.entries()) {
+      for (const [j, teacherId] of teachersOf(s).entries()) {
+        for (const w of [-1, 0, 1]) {
+          const d = new Date(monday); d.setDate(d.getDate() + 7 * w + ((i + j * 2) % 5))
+          const date = ymd(d)
+          const status = date < today ? ((i * 3 + j) % 5 === 0 && w < 0 ? 'absent' : (i + j + w) % 9 === 0 ? 'excused' : 'attended') : 'planned'
+          await idb.put('appointments', { id: `apx-${s.id}-${j}-${w + 1}`, studentId: s.id, teacherId, date, time: slots[(i + j) % slots.length], status, createdAt: new Date().toISOString() } satisfies Appointment)
+        }
+      }
+    }
+  }
+}
+
 export async function seedIfEmpty(): Promise<boolean> {
   const existing = await idb.getAll<User>('users')
   if (existing.length > 0) {
     await migrateDemoLogins(existing)
+    await addSampleExtras()
     return false
   }
 
@@ -78,6 +111,15 @@ export async function seedIfEmpty(): Promise<boolean> {
   for (const s of sessions) await idb.put('sessions', s)
   for (const m of messages) await idb.put('messages', m)
   for (const a of announcements) await idb.put('announcements', a)
+
+  const dayIso = (offset: number) => { const d = new Date(); d.setDate(d.getDate() + offset); return d.toLocaleDateString('sv-SE') }
+  const guidance: GuidanceNote[] = [
+    { id: 'gd1', studentId: 's1', authorId: 'u-r1', authorName: 'Zeynep Rehber', kind: 'aile', note: 'Aile ile ev çalışması rutini görüşüldü. Haftada 3 gün 15 dakikalık çalışma planlandı.', followUpDate: dayIso(2), followUpDone: false, sharedWithParent: false, sharedWithTeachers: false, createdAt: new Date(Date.now() - 2 * 86_400_000).toISOString() },
+    { id: 'gd2', studentId: 's1', authorId: 'u-r1', authorName: 'Zeynep Rehber', kind: 'bep', note: 'BEP hedefleri güncellendi: sıra bekleme ve göz teması önceliklidir.', sharedWithParent: true, sharedWithTeachers: true, createdAt: new Date(Date.now() - 5 * 86_400_000).toISOString() },
+    { id: 'gd3', studentId: 's2', authorId: 'u-r1', authorName: 'Zeynep Rehber', kind: 'yonlendirme', note: 'Dil gelişimi için KBB kontrolü önerildi, aileye bilgi verildi.', followUpDate: dayIso(-1), followUpDone: false, sharedWithParent: false, sharedWithTeachers: false, createdAt: new Date(Date.now() - 9 * 86_400_000).toISOString() },
+  ]
+  for (const g of guidance) await idb.put('guidance', g)
   for (const l of audit) await idb.put('audit', l)
+  await addSampleExtras()
   return true
 }

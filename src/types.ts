@@ -82,7 +82,7 @@ export type Announcement = {
   createdAt: string
 }
 
-export type AuditCategory = 'giris' | 'mesaj' | 'seans' | 'medya' | 'yonetim'
+export type AuditCategory = 'giris' | 'mesaj' | 'seans' | 'medya' | 'yonetim' | 'rehberlik'
 
 export type AuditEntry = {
   id: string
@@ -108,4 +108,37 @@ export type Prepared = {
   height?: number
   duration?: number
   previewUrl: string
+}
+
+export type GuidanceKind = 'aile' | 'degerlendirme' | 'bep' | 'okul' | 'yonlendirme' | 'diger'
+
+/** Rehber öğretmen kaydı (MEB Özel Eğitim Kurumları Yönetmeliği md. 14'teki görevlere göre). */
+export type GuidanceNote = {
+  id: string
+  studentId: string
+  authorId: string
+  authorName: string
+  kind: GuidanceKind
+  note: string
+  /** YYYY-MM-DD; takip gerektiren kayıtlar için */
+  followUpDate?: string
+  followUpDone?: boolean
+  sharedWithParent: boolean
+  sharedWithTeachers: boolean
+  createdAt: string
+  archived?: boolean
+}
+
+export type ApptStatus = 'planned' | 'attended' | 'absent' | 'excused' | 'cancelled'
+/** Randevu + devam durumu: tek kayıt hem planı hem devamsızlık takibini tutar. */
+export type Appointment = {
+  id: string
+  studentId: string
+  teacherId: string
+  date: string // YYYY-AA-GG
+  time: string // SS:DD
+  status: ApptStatus
+  note?: string
+  createdAt: string
+  archived?: boolean
 }

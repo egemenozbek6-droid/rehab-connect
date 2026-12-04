@@ -4,7 +4,8 @@ import { hashPassword, uid } from './lib/crypto'
 import { MAX_MODULES_PER_SESSION, MONTHLY_SESSION_LIMIT, currentMonthKey, monthKeyOf } from './lib/dates'
 import { idb, requestPersistence, resetAll } from './lib/idb'
 import { seedIfEmpty } from './lib/seed'
-import type { Announcement, AuditCategory, AuditEntry, BlobRecord, Media, Message, ModulePick, Prepared, Role, Session, Student, User } from './types'
+import { ymd } from './lib/dates'
+import type { Announcement, Appointment, ApptStatus, AuditCategory, AuditEntry, BlobRecord, GuidanceKind, GuidanceNote, Media, Message, ModulePick, Prepared, Role, Session, Student, User } from './types'
 
 const SESSION_KEY = 'rc.session'
 
@@ -19,7 +20,10 @@ export type SessionInput = {
 }
 export type UserInput = { id?: string; role: Exclude<Role, 'admin'>; name: string; email: string; phone?: string; title?: string; password?: string }
 export type StudentInput = { id?: string; name: string; age: number; parentId: string; teacherId: string; teacherIds?: string[]; kind?: 'official' | 'private' }
-export type ArchiveKind = 'user' | 'student' | 'session' | 'media' | 'message'
+export type ArchiveKind = 'user' | 'student' | 'session' | 'media' | 'message' | 'guidance'
+export type GuidanceInput = { studentId: string; kind: GuidanceKind; note: string; followUpDate?: string; sharedWithParent: boolean; sharedWithTeachers: boolean }
+export type RosterRow = { studentName: string; age: number; parentName: string; parentEmail: string; parentPhone?: string; teacherEmail: string; secondTeacherEmail?: string; kind?: 'official' | 'private' }
+export type RosterResult = { students: number; parents: number; skipped: number; errors: string[]; credentials: { parent: string; email: string; password: string }[] }
 
 type Store = {
   ready: boolean
@@ -45,6 +49,14 @@ type Store = {
   saveUser: (input: UserInput) => Promise<void>
   saveStudent: (input: StudentInput) => Promise<void>
   setArchived: (kind: ArchiveKind, id: string, archived: boolean) => Promise<void>
+  guidance: GuidanceNote[]
+  addGuidance: (input: GuidanceInput) => Promise<void>
+  completeGuidance: (id: string) => Promise<void>
+  importRoster: (rows: RosterRow[]) => Promise<RosterResult>
+  appointments: Appointment[]
+  addAppointment: (input: { studentId: string; teacherId: string; date: string; time: string; repeatWeeks?: number }) => Promise<void>
+  setApptStatus: (id: string, status: ApptStatus) => Promise<void>
+  transferTeacher: (fromId: string, toId: string) => Promise<{ students: number; appointments: number }>
   resetDemo: () => Promise<void>
 }
 
@@ -69,6 +81,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [media, setMedia] = useState<Media[]>([])
   const [announcements, setAnnouncements] = useState<Announcement[]>([])
   const [audit, setAudit] = useState<AuditEntry[]>([])
+  const [guidanceAll, setGuidanceAll] = useState<GuidanceNote[]>([])
+  const [appointmentsAll, setAppointmentsAll] = useState<Appointment[]>([])
 
   const me = useMemo(() => users.find(u => u.id === meId && !u.archived) ?? null, [users, meId])
 
@@ -76,7 +90,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   latest.current = { me, users, students, sessions, messages }
 
   const loadAll = useCallback(async () => {
-    const [u, st, se, ms, md, an, au] = await Promise.all([
+    const [u, st, se, ms, md, an, au, gd, ap] = await Promise.all([
       idb.getAll<User>('users'),
       idb.getAll<Student>('students'),
       idb.getAll<Session>('sessions'),
@@ -84,6 +98,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       idb.getAll<Media>('media'),
       idb.getAll<Announcement>('announcements'),
       idb.getAll<AuditEntry>('audit'),
+      idb.getAll<GuidanceNote>('guidance'),
+      idb.getAll<Appointment>('appointments'),
     ])
     setUsers(u)
     setStudents(st)
@@ -92,6 +108,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setMedia(md.sort(byDateDesc))
     setAnnouncements(an.sort(byDateDesc))
     setAudit(au.sort((a, b) => b.at.localeCompare(a.at)))
+    setGuidanceAll(gd.sort(byDateDesc))
+    setAppointmentsAll(ap)
     return u
   }, [])
 
@@ -195,6 +213,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [me, students])
   const visibleSessions = useMemo(() => filterFor(me, students, sessions), [me, students, sessions])
   const visibleMessages = useMemo(() => filterFor(me, students, messages), [me, students, messages])
+  const visibleGuidance = useMemo(() => {
+    if (!me) return []
+    if (me.role === 'admin') return guidanceAll
+    const allowed = new Set(visibleStudents.map(s => s.id))
+    const owned = new Map(visibleStudents.map(s => [s.id, s]))
+    return guidanceAll.filter(g => {
+      if (g.archived || !allowed.has(g.studentId)) return false
+      if (me.role === 'counselor') return true
+      if (me.role === 'teacher') return g.sharedWithTeachers && teachersOf(owned.get(g.studentId) as Student).includes(me.id)
+      return g.sharedWithParent
+    })
+  }, [me, guidanceAll, visibleStudents])
+  const visibleAppointments = useMemo(() => {
+    if (!me) return []
+    if (me.role === 'admin') return appointmentsAll.filter(a => !a.archived)
+    const ids = new Set(visibleStudents.map(s => s.id))
+    return appointmentsAll.filter(a => !a.archived && ids.has(a.studentId) && (me.role !== 'teacher' || a.teacherId === me.id))
+  }, [me, appointmentsAll, visibleStudents])
   const visibleMedia = useMemo(() => filterFor(me, students, media), [me, students, media])
 
   const store: Store = {
@@ -207,6 +243,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     media: visibleMedia,
     announcements,
     audit: me?.role === 'admin' ? audit : [],
+    guidance: visibleGuidance,
+    appointments: visibleAppointments,
     userById: id => {
       const found = users.find(u => u.id === id)
       return found && me?.role !== 'admin' ? { ...found, passwordHash: '' } : found
@@ -230,6 +268,65 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (channel && (m.channel === 'staff') !== (channel === 'staff')) return false
         return m.senderId !== me.id && !m.readBy.includes(me.id)
       }).length
+    },
+
+    addAppointment: async ({ studentId, teacherId, date, time, repeatWeeks }) => {
+      const user = requireMe()
+      if (user.role !== 'admin' && user.role !== 'teacher') throw new Error('Randevu ekleme yetkiniz yok.')
+      const student = visibleStudents.find(s => s.id === studentId)
+      if (!student) throw new Error('Öğrenci bulunamadı.')
+      const tid = user.role === 'teacher' ? user.id : teacherId
+      if (!teachersOf(student).includes(tid)) throw new Error('Bu öğretmen öğrenciye atanmış değil.')
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) throw new Error('Tarih ve saat geçersiz.')
+      const weeks = Math.min(Math.max(Math.round(repeatWeeks ?? 1), 1), 12)
+      const created: Appointment[] = []
+      for (let k = 0; k < weeks; k++) {
+        const d = new Date(`${date}T12:00:00`)
+        d.setDate(d.getDate() + 7 * k)
+        created.push({ id: uid('ap'), studentId, teacherId: tid, date: ymd(d), time, status: 'planned', createdAt: new Date().toISOString() })
+      }
+      for (const a of created) await idb.put('appointments', a)
+      setAppointmentsAll(list => [...list, ...created])
+      await log('seans', 'Randevu planlandı', `${student.name} · ${date} ${time}${weeks > 1 ? ` (${weeks} hafta)` : ''}`)
+    },
+
+    setApptStatus: async (id, status) => {
+      const user = requireMe()
+      const ap = appointmentsAll.find(a => a.id === id)
+      if (!ap || !(user.role === 'admin' || (user.role === 'teacher' && ap.teacherId === user.id))) throw new Error('Bu işlem için yetkiniz yok.')
+      const updated: Appointment = { ...ap, status }
+      await idb.put('appointments', updated)
+      setAppointmentsAll(list => list.map(a => (a.id === id ? updated : a)))
+      const student = students.find(s => s.id === ap.studentId)
+      const names = { planned: 'planlı', attended: 'geldi', absent: 'gelmedi', excused: 'mazeretli', cancelled: 'iptal' }
+      await log('seans', `Randevu: ${names[status]}`, `${student?.name ?? ''} · ${ap.date} ${ap.time}`)
+      if (status === 'absent' && student && ap.status !== 'absent') {
+        // Devamsızlık bilgisi veli konuşmasına düşer; öğretmen, yönetici ve rehber de görür.
+        const note: Message = { id: uid('m'), studentId: student.id, senderId: user.id, senderName: user.name, senderRole: user.role, text: `📅 ${ap.date} ${ap.time} randevusuna gelinmedi.`, createdAt: new Date().toISOString(), readBy: [user.id], mediaIds: [] }
+        await idb.put('messages', note)
+        setMessages(list => [...list, note])
+      }
+    },
+
+    transferTeacher: async (fromId, toId) => {
+      const user = requireMe()
+      if (user.role !== 'admin') throw new Error('Sadece yönetici öğretmen devri yapabilir.')
+      const from = users.find(u => u.id === fromId && u.role === 'teacher')
+      const to = users.find(u => u.id === toId && u.role === 'teacher' && !u.archived)
+      if (!from || !to || fromId === toId) throw new Error('Devir için iki farklı öğretmen seçin.')
+      const moved: Student[] = []
+      for (const s of students.filter(x => !x.archived && teachersOf(x).includes(fromId))) {
+        const all = teachersOf(s).map(id => (id === fromId ? toId : id)).filter((id, i, a) => a.indexOf(id) === i)
+        moved.push({ ...s, teacherId: all[0], teacherIds: all.slice(1) })
+      }
+      const today = ymd(new Date())
+      const appts = appointmentsAll.filter(a => a.teacherId === fromId && a.status === 'planned' && a.date >= today && moved.some(m => m.id === a.studentId)).map(a => ({ ...a, teacherId: toId }))
+      for (const m of moved) await idb.put('students', m)
+      for (const a of appts) await idb.put('appointments', a)
+      setStudents(list => list.map(s => moved.find(m => m.id === s.id) ?? s))
+      setAppointmentsAll(list => list.map(a => appts.find(x => x.id === a.id) ?? a))
+      await log('yonetim', 'Öğretmen devri', `${from.name} → ${to.name}: ${moved.length} öğrenci, ${appts.length} randevu`)
+      return { students: moved.length, appointments: appts.length }
     },
 
     login: async (email, password) => {
@@ -431,7 +528,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (user.role !== 'admin') throw new Error('Bu işlem için yönetici yetkisi gerekir.')
       if (kind === 'user' && id === user.id) throw new Error('Kendi hesabınızı arşivleyemezsiniz.')
       const flag = <T extends { id: string; archived?: boolean }>(list: T[]) => list.map(x => (x.id === id ? { ...x, archived } : x))
-      const apply = async <T extends { id: string; archived?: boolean }>(storeName: 'users' | 'students' | 'sessions' | 'messages' | 'media', list: T[], set: (fn: (l: T[]) => T[]) => void) => {
+      const apply = async <T extends { id: string; archived?: boolean }>(storeName: 'users' | 'students' | 'sessions' | 'messages' | 'media' | 'guidance', list: T[], set: (fn: (l: T[]) => T[]) => void) => {
         const target = list.find(x => x.id === id)
         if (!target) return
         await idb.put(storeName, { ...target, archived })
@@ -443,8 +540,89 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (kind === 'session') await apply('sessions', sessions, setSessions)
       if (kind === 'message') await apply('messages', messages, setMessages)
       if (kind === 'media') await apply('media', media, setMedia)
-      const label = { user: 'Kullanıcı', student: 'Öğrenci', session: 'Seans', media: 'Medya', message: 'Mesaj' }[kind]
+      if (kind === 'guidance') await apply('guidance', guidanceAll, setGuidanceAll)
+      const label = { user: 'Kullanıcı', student: 'Öğrenci', session: 'Seans', media: 'Medya', message: 'Mesaj', guidance: 'Rehberlik kaydı' }[kind]
       await log('yonetim', `${label} ${verb}`, id)
+    },
+
+    addGuidance: async input => {
+      const user = requireMe()
+      if (user.role !== 'counselor' && user.role !== 'admin') throw new Error('Rehberlik kaydı yalnızca rehber veya yönetici tarafından girilebilir.')
+      const student = latest.current.students.find(s => s.id === input.studentId)
+      if (!canAccessStudent(user, student)) throw new Error('Öğrenci bulunamadı.')
+      const note = input.note.trim()
+      if (!note) throw new Error('Not boş olamaz.')
+      const record: GuidanceNote = {
+        id: uid('gd'),
+        studentId: student.id,
+        authorId: user.id,
+        authorName: user.name,
+        kind: input.kind,
+        note,
+        followUpDate: input.followUpDate || undefined,
+        followUpDone: input.followUpDate ? false : undefined,
+        sharedWithParent: input.sharedWithParent,
+        sharedWithTeachers: input.sharedWithTeachers,
+        createdAt: new Date().toISOString(),
+      }
+      await idb.put('guidance', record)
+      setGuidanceAll(list => [record, ...list])
+      await log('rehberlik', 'Rehberlik kaydı eklendi', `${student.name} · ${note.slice(0, 80)}`)
+    },
+
+    completeGuidance: async id => {
+      const user = requireMe()
+      if (user.role !== 'counselor' && user.role !== 'admin') throw new Error('Bu işlem için yetkiniz yok.')
+      const target = guidanceAll.find(g => g.id === id)
+      if (!target) return
+      const updated = { ...target, followUpDone: true }
+      await idb.put('guidance', updated)
+      setGuidanceAll(list => list.map(g => (g.id === id ? updated : g)))
+      await log('rehberlik', 'Takip tamamlandı', target.note.slice(0, 80))
+    },
+
+    importRoster: async rows => {
+      const user = requireMe()
+      if (user.role !== 'admin') throw new Error('Toplu yükleme için yönetici yetkisi gerekir.')
+      const result: RosterResult = { students: 0, parents: 0, skipped: 0, errors: [], credentials: [] }
+      const byEmail = new Map(users.map(u => [u.email.toLowerCase(), u]))
+      const newUsers: User[] = []
+      const newStudents: Student[] = []
+      const existingKeys = new Set(students.map(s => `${s.parentId}|${s.name.toLocaleLowerCase('tr-TR')}`))
+      const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789'
+      const makePassword = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), b => alphabet[b % alphabet.length]).join('')
+      for (const [index, row] of rows.entries()) {
+        const line = index + 2
+        const name = row.studentName.trim()
+        const parentEmail = row.parentEmail.trim().toLowerCase()
+        const teacher = byEmail.get(row.teacherEmail.trim().toLowerCase())
+        const second = row.secondTeacherEmail?.trim() ? byEmail.get(row.secondTeacherEmail.trim().toLowerCase()) : undefined
+        if (!name || !row.parentName.trim() || !/^\S+@\S+\.\S+$/.test(parentEmail)) { result.errors.push(`Satır ${line}: öğrenci adı, veli adı veya veli e-postası eksik/hatalı`); continue }
+        if (!teacher || teacher.role !== 'teacher') { result.errors.push(`Satır ${line}: "${row.teacherEmail}" e-postasıyla kayıtlı öğretmen yok`); continue }
+        if (row.secondTeacherEmail?.trim() && (!second || second.role !== 'teacher')) { result.errors.push(`Satır ${line}: ikinci öğretmen "${row.secondTeacherEmail}" bulunamadı`); continue }
+        if (!Number.isFinite(row.age) || row.age < 0 || row.age > 30) { result.errors.push(`Satır ${line}: yaş geçersiz`); continue }
+        let parent = byEmail.get(parentEmail)
+        if (parent && parent.role !== 'parent') { result.errors.push(`Satır ${line}: "${parentEmail}" bir veli hesabı değil`); continue }
+        if (!parent) {
+          const password = makePassword()
+          parent = { id: uid('u'), role: 'parent', name: row.parentName.trim(), email: parentEmail, phone: row.parentPhone?.trim() || undefined, passwordHash: await hashPassword(password) }
+          byEmail.set(parentEmail, parent)
+          newUsers.push(parent)
+          result.credentials.push({ parent: parent.name, email: parentEmail, password })
+          result.parents++
+        }
+        const key = `${parent.id}|${name.toLocaleLowerCase('tr-TR')}`
+        if (existingKeys.has(key)) { result.skipped++; continue }
+        existingKeys.add(key)
+        newStudents.push({ id: uid('s'), name, age: Math.round(row.age), parentId: parent.id, teacherId: teacher.id, teacherIds: second && second.id !== teacher.id ? [second.id] : [], kind: row.kind })
+        result.students++
+      }
+      for (const u of newUsers) await idb.put('users', u)
+      for (const s of newStudents) await idb.put('students', s)
+      setUsers(list => [...list, ...newUsers])
+      setStudents(list => [...list, ...newStudents])
+      await log('yonetim', 'Toplu yükleme', `${result.students} öğrenci, ${result.parents} yeni veli, ${result.skipped} atlandı, ${result.errors.length} hata`)
+      return result
     },
 
     resetDemo: async () => {

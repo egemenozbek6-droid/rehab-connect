@@ -1,6 +1,6 @@
 import { useStore } from '../store'
 import { isLimited, teachersOf } from '../lib/access'
-import { MONTHLY_SESSION_LIMIT, currentMonthKey, monthKeyOf } from '../lib/dates'
+import { MONTHLY_SESSION_LIMIT, currentMonthKey, monthKeyOf, ymd } from '../lib/dates'
 
 function Block({ icon, title, items, empty }: { icon: string; title: string; items: string[]; empty: string }) {
   return (
@@ -18,7 +18,7 @@ function Block({ icon, title, items, empty }: { icon: string; title: string; ite
 
 /** Müdür için "dikkat gerektirenler" ve öğretmen aylık özeti. */
 export function AttentionPanel() {
-  const { users, students, sessions, audit, userById } = useStore()
+  const { users, students, sessions, audit, appointments, userById } = useStore()
   const month = currentMonthKey()
   const active = students.filter(s => !s.archived)
   const monthly = sessions.filter(s => !s.archived && monthKeyOf(s.createdAt) === month)
@@ -39,6 +39,13 @@ export function AttentionPanel() {
     return last.filter(x => x.homeworkStatus === 'not_done').length >= 2
   }).map(s => s.name)
 
+  const since = ymd(new Date(Date.now() - 30 * 86_400_000))
+  const absent = active
+    .map(s => ({ s, n: appointments.filter(a => a.studentId === s.id && a.status === 'absent' && a.date >= since).length }))
+    .filter(x => x.n >= 2)
+    .sort((a, b) => b.n - a.n)
+    .map(x => `${x.s.name}: son 30 günde ${x.n} kez gelmedi`)
+
   const lastLogin = (id: string) => audit.find(a => a.category === 'giris' && a.actorId === id && a.action.startsWith('Giri'))?.at
   const inactive = users
     .filter(u => u.role === 'parent' && !u.archived && active.some(s => s.parentId === u.id))
@@ -52,6 +59,7 @@ export function AttentionPanel() {
       <Block icon="📭" title="Bu ay hiç seansı girilmemiş" items={noSession} empty="Herkesin bu ay en az bir seansı var." />
       <Block icon="⏳" title="Aylık hakkı dolmak üzere (resmi)" items={nearLimit} empty="Hakkı dolmak üzere olan yok." />
       <Block icon="🏠" title="Ev çalışması sürekli yapılamıyor" items={hwIssue} empty="Sorunlu görünen yok." />
+      <Block icon="🚫" title="Devamsızlığı fazla olanlar (30 gün, 2+ kez gelmedi)" items={absent} empty="Devamsızlığı fazla olan yok." />
       <Block icon="📵" title="14 gündür giriş yapmayan veliler" items={inactive} empty="Tüm veliler yakın zamanda girmiş." />
     </>
   )

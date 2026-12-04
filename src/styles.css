@@ -238,3 +238,14 @@ textarea.input { resize: vertical; font-family: inherit; }
 .bar{height:6px;border-radius:99px;background:#e2e8f0;overflow:hidden;margin-top:8px}
 .bar i{display:block;height:100%;background:#6366f1;border-radius:99px}
 @media (min-width:900px){.tiles{grid-template-columns:repeat(4,1fr)}}
+
+/* ===== Rol panelleri ortak tema ===== */
+.quick button{position:relative}
+.quick-badge{position:absolute;top:6px;right:8px;background:#dc2626;color:#fff;font-size:10px;font-weight:700;font-style:normal;min-width:18px;height:18px;padding:0 5px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center}
+.dot-rehberlik{background:#db2777}
+.import-drop{border:2px dashed #94a3b8;border-radius:14px;padding:16px;text-align:center;background:#f8fafc;margin-bottom:10px}
+.import-errors{max-height:140px;overflow:auto;font-size:12px;background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:8px 10px;margin:8px 0}
+
+.badge-red{background:#fee2e2;color:#b91c1c}
+.badge-gray{background:#e2e8f0;color:#475569}
+.btn-row{display:flex;flex-wrap:wrap;gap:6px}

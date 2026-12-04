@@ -30,7 +30,7 @@ export function ProfileScreen() {
         </div>
 
         <div className="card">
-          <div className="list-item"><span>🏢 Kurum</span><span className="muted-right">Örnek Rehab Merkezi</span></div>
+          <div className="list-item"><span>🏢 Kurum</span><span className="muted-right">Üçel Özel Eğitim ve Rehabilitasyon Merkezi</span></div>
           <div className="list-item"><span>📧 E-posta</span><span className="muted-right">{me.email}</span></div>
           {me.phone && <div className="list-item"><span>📞 Telefon</span><span className="muted-right">{me.phone}</span></div>}
           <div className="list-item"><span>🔑 Rol</span><span className="muted-right">{roleName(me.role)}</span></div>

@@ -4,6 +4,7 @@ import { Empty, Header, Segmented } from '../components/ui'
 import { SessionCard } from '../components/SessionCard'
 import { isLimited, kindLabel, teachersOf } from '../lib/access'
 import { MONTHLY_SESSION_LIMIT, currentMonthKey, fmtDate, monthKeyOf } from '../lib/dates'
+import { GuidanceList } from './Guidance'
 
 /** Öğretmen → öğrenci → seans arşivi (yönetici ve rehber için). */
 export function ArchiveScreen() {
@@ -12,6 +13,7 @@ export function ArchiveScreen() {
   const [studentId, setStudentId] = useState<string | null>(null)
   const [branch, setBranch] = useState('all')
   const [q, setQ] = useState('')
+  const [branchTitle, setBranchTitle] = useState('all')
   const [kindFilter, setKindFilter] = useState<'all' | 'official' | 'private'>('all')
   if (!me) return null
 
@@ -49,6 +51,7 @@ export function ArchiveScreen() {
           </div>
           {list.length === 0 && <Empty icon="📚" title="Seans kaydı yok" hint="Bu filtrede seans bulunmuyor." />}
           {list.map(s => <SessionCard key={s.id} session={s} teacherName={`${tName(s.teacherId)}${userById(s.teacherId)?.title ? ' · ' + userById(s.teacherId)?.title : ''}`} media={media.filter(m => m.sessionId === s.id)} />)}
+          <GuidanceList studentId={student.id} />
         </div>
       </>
     )
@@ -81,12 +84,21 @@ export function ArchiveScreen() {
 
   const ids = new Set(active.flatMap(teachersOf))
   if (me.role === 'admin') users.filter(u => u.role === 'teacher' && !u.archived).forEach(u => ids.add(u.id))
-  const teachers = [...ids].filter(id => norm(`${tName(id)} ${userById(id)?.title ?? ''}`).includes(norm(q.trim()))).sort((a, b) => tName(a).localeCompare(tName(b), 'tr'))
+  const titles = [...new Set([...ids].map(id => userById(id)?.title).filter((t): t is string => !!t))].sort((a, b) => a.localeCompare(b, 'tr'))
+  const monthCount = new Map<string, number>()
+  for (const x of sessions) if (!x.archived && monthKeyOf(x.createdAt) === currentMonthKey()) monthCount.set(x.teacherId, (monthCount.get(x.teacherId) ?? 0) + 1)
+  const teachers = [...ids].filter(id => branchTitle === 'all' || userById(id)?.title === branchTitle).filter(id => norm(`${tName(id)} ${userById(id)?.title ?? ''}`).includes(norm(q.trim()))).sort((a, b) => tName(a).localeCompare(tName(b), 'tr'))
   return (
     <>
       <Header title="Öğretmenler" role={me.role} />
       <div className="content">
         <input className="input" placeholder="Öğrenci, veli, öğretmen veya branş ara…" value={q} onChange={e => setQ(e.target.value)} />
+        {titles.length > 1 && (
+          <div className="chips" style={{ justifyContent: 'flex-start' }}>
+            <button className={'chip' + (branchTitle === 'all' ? ' active' : '')} onClick={() => setBranchTitle('all')}>Tüm branşlar</button>
+            {titles.map(t => <button key={t} className={'chip' + (branchTitle === t ? ' active' : '')} onClick={() => setBranchTitle(t)}>{t}</button>)}
+          </div>
+        )}
         {q.trim().length >= 2 && active.filter(s => norm(`${s.name} ${tName(s.parentId)}`).includes(norm(q.trim()))).slice(0, 8).map(s => (
           <div key={s.id} className="card row-card" role="button" tabIndex={0} onClick={() => { setStudentId(s.id); setBranch('all') }} onKeyDown={e => e.key === 'Enter' && (setStudentId(s.id), setBranch('all'))}>
             <div className="card-title">🧒 {s.name}</div>
@@ -97,7 +109,7 @@ export function ArchiveScreen() {
         {teachers.map(id => (
           <div key={id} className="card row-card" role="button" tabIndex={0} onClick={() => { setTeacherId(id); setQ('') }} onKeyDown={e => e.key === 'Enter' && (setTeacherId(id), setQ(''))}>
             <div className="card-title">{tName(id)}</div>
-            <div className="card-sub">{userById(id)?.title ?? 'Öğretmen'} · {active.filter(s => teachersOf(s).includes(id)).length} öğrenci</div>
+            <div className="card-sub">{userById(id)?.title ?? 'Öğretmen'} · {active.filter(s => teachersOf(s).includes(id)).length} öğrenci · bu ay {monthCount.get(id) ?? 0} seans</div>
           </div>
         ))}
       </div>
