@@ -8,3 +8,6 @@ export const kindLabel = (s: Student) => (s.kind === 'private' ? 'Özel öğrenc
 /** Özel (yönetim) yazışmada karşı taraftaki öğretmen. Eski kayıtlarda alan yoksa gönderenden / ana öğretmenden türetilir. */
 export const staffPeerOf = (m: Message, student: Student | undefined): string | undefined =>
   m.staffTeacherId ?? (m.senderRole === 'teacher' ? m.senderId : student?.teacherId)
+
+/** Veli konuşmasındaki karşı öğretmen (yoksa genel mesaj). */
+export const convTeacherOf = (m: Message): string | undefined => m.toTeacherId ?? (m.senderRole === 'teacher' ? m.senderId : undefined)

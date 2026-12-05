@@ -19,3 +19,6 @@ export const fmtDay = (iso: string) => {
   return fmtDate(iso)
 }
 export const fmtDuration = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`
+
+/** Yerel saatle YYYY-AA-GG */
+export const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`

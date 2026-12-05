@@ -7,6 +7,8 @@ import { ToastHost } from './components/ToastHost'
 import { AdminAudit, AdminGallery, AdminHome, AdminManage } from './screens/Admin'
 import { ArchiveScreen } from './screens/Archive'
 import { CounselorHome, GuidanceScreen } from './screens/Guidance'
+import { CalendarScreen, TransferScreen } from './screens/Calendar'
+import { StudentFileScreen } from './screens/StudentFile'
 import { LoginScreen } from './screens/Login'
 import { MessagesScreen } from './screens/Messages'
 import { ParentHome, ParentSessions } from './screens/Parent'
@@ -14,7 +16,7 @@ import { ReportScreen } from './screens/Report'
 import { ProfileScreen } from './screens/Profile'
 import { TeacherHome, TeacherSession } from './screens/Teacher'
 
-type Tab = 'guidance' | 'archive' | 'report' | 'home' | 'sessions' | 'session' | 'messages' | 'gallery' | 'manage' | 'audit' | 'profile'
+type Tab = 'files' | 'calendar' | 'transfer' | 'guidance' | 'archive' | 'report' | 'home' | 'sessions' | 'session' | 'messages' | 'gallery' | 'manage' | 'audit' | 'profile'
 
 function Clock() {
   const [now, setNow] = useState(() => new Date())
@@ -54,6 +56,7 @@ function Shell() {
           { tab: 'home', icon: '🏠', label: 'Ana Sayfa' },
           { tab: 'sessions', icon: '📚', label: 'Çalışmalar' },
           { tab: 'messages', icon: '💬', label: 'Öğretmene Yaz', badge: unreadCount() },
+          { tab: 'calendar', icon: '📅', label: 'Randevular' },
           { tab: 'profile', icon: '👤', label: 'Profil' },
         ]
       : me.role === 'counselor'
@@ -61,6 +64,7 @@ function Shell() {
             { tab: 'home', icon: '🏠', label: 'Panel' },
             { tab: 'archive', icon: '🗂️', label: 'Öğrenciler' },
             { tab: 'guidance', icon: '📝', label: 'Kayıtlar' },
+            { tab: 'calendar', icon: '📅', label: 'Takvim' },
             { tab: 'messages', icon: '💬', label: 'Mesajlar', badge: unreadCount() },
             { tab: 'profile', icon: '👤', label: 'Profil' },
           ]
@@ -68,7 +72,7 @@ function Shell() {
         ? [
             { tab: 'home', icon: '🏠', label: 'Ana Sayfa' },
             { tab: 'session', icon: '➕', label: 'Seans Gir' },
-            { tab: 'report', icon: '📄', label: 'Rapor' },
+            { tab: 'calendar', icon: '📅', label: 'Takvim' },
             { tab: 'messages', icon: '💬', label: 'Mesajlar', badge: unreadCount() },
             { tab: 'profile', icon: '👤', label: 'Profil' },
           ]
@@ -77,7 +81,7 @@ function Shell() {
             { tab: 'messages', icon: '💬', label: 'Konuşmalar', badge: unreadCount() },
             { tab: 'archive', icon: '🗂️', label: 'Arşiv' },
             { tab: 'manage', icon: '🛠️', label: 'Yönetim' },
-            { tab: 'report', icon: '📄', label: 'Rapor' },
+            { tab: 'calendar', icon: '📅', label: 'Takvim' },
             { tab: 'profile', icon: '👤', label: 'Profil' },
           ]
 
@@ -99,6 +103,9 @@ function Shell() {
       {me.role === 'counselor' && tab === 'home' && <CounselorHome onGo={t => open(t)} />}
       {(me.role === 'admin' || me.role === 'counselor') && tab === 'archive' && <ArchiveScreen />}
       {(me.role === 'counselor' || me.role === 'admin') && tab === 'guidance' && <GuidanceScreen />}
+      {tab === 'files' && me.role !== 'parent' && <StudentFileScreen key={focusStudent ?? 'all'} initialStudentId={focusStudent} />}
+      {tab === 'calendar' && <CalendarScreen />}
+      {me.role === 'admin' && tab === 'transfer' && <TransferScreen onBack={() => open('home')} />}
       {tab === 'messages' && <MessagesScreen key={focusStudent ?? 'all'} focusStudentId={focusStudent} />}
       {tab === 'report' && me.role !== 'parent' && <ReportScreen />}
       {tab === 'profile' && <ProfileScreen />}

@@ -245,3 +245,7 @@ textarea.input { resize: vertical; font-family: inherit; }
 .dot-rehberlik{background:#db2777}
 .import-drop{border:2px dashed #94a3b8;border-radius:14px;padding:16px;text-align:center;background:#f8fafc;margin-bottom:10px}
 .import-errors{max-height:140px;overflow:auto;font-size:12px;background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:8px 10px;margin:8px 0}
+
+.badge-red{background:#fee2e2;color:#b91c1c}
+.badge-gray{background:#e2e8f0;color:#475569}
+.btn-row{display:flex;flex-wrap:wrap;gap:6px}

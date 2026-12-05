@@ -1,12 +1,12 @@
-import { isLimited, staffPeerOf, teachersOf } from './lib/access'
+import { convTeacherOf, isLimited, staffPeerOf, teachersOf } from './lib/access'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { hashPassword, uid } from './lib/crypto'
 import { MAX_MODULES_PER_SESSION, MONTHLY_SESSION_LIMIT, currentMonthKey, monthKeyOf } from './lib/dates'
-import { idb, requestPersistence, resetAll } from './lib/idb'
-import { seedIfEmpty } from './lib/seed'
-import type { Announcement, AuditCategory, AuditEntry, BlobRecord, GuidanceKind, GuidanceNote, Media, Message, ModulePick, Prepared, Role, Session, Student, User } from './types'
+import { idb, requestPersistence } from './lib/idb'
+import { supabase } from './lib/supabase'
+import { ymd } from './lib/dates'
+import type { Announcement, Appointment, ApptStatus, AuditCategory, AuditEntry, BlobRecord, GuidanceKind, GuidanceNote, Media, Message, ModulePick, Prepared, Role, Session, Student, StudentForm, User } from './types'
 
-const SESSION_KEY = 'rc.session'
 
 export type SessionInput = {
   studentId: string
@@ -42,7 +42,7 @@ type Store = {
   logout: () => Promise<void>
   addSession: (input: SessionInput) => Promise<Session>
   setHomeworkStatus: (sessionId: string, status: 'done' | 'not_done') => Promise<void>
-  sendMessage: (input: { studentId: string; text: string; files: Prepared[]; channel?: 'staff'; staffTeacherId?: string }) => Promise<void>
+  sendMessage: (input: { studentId: string; text: string; files: Prepared[]; toTeacherId?: string; channel?: 'staff'; staffTeacherId?: string }) => Promise<void>
   markThreadRead: (studentId: string, channel?: 'parent' | 'staff') => Promise<void>
   announce: (text: string) => Promise<void>
   saveUser: (input: UserInput) => Promise<void>
@@ -52,6 +52,14 @@ type Store = {
   addGuidance: (input: GuidanceInput) => Promise<void>
   completeGuidance: (id: string) => Promise<void>
   importRoster: (rows: RosterRow[]) => Promise<RosterResult>
+  appointments: Appointment[]
+  addAppointment: (input: { studentId: string; teacherId: string; date: string; time: string; repeatWeeks?: number }) => Promise<void>
+  setApptStatus: (id: string, status: ApptStatus) => Promise<void>
+  transferTeacher: (fromId: string, toId: string) => Promise<{ students: number; appointments: number }>
+  profiles: StudentForm[]
+  assessments: StudentForm[]
+  saveProfile: (studentId: string, fields: Record<string, string>) => Promise<void>
+  saveAssessment: (studentId: string, fields: Record<string, string>) => Promise<void>
   resetDemo: () => Promise<void>
 }
 
@@ -77,6 +85,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [announcements, setAnnouncements] = useState<Announcement[]>([])
   const [audit, setAudit] = useState<AuditEntry[]>([])
   const [guidanceAll, setGuidanceAll] = useState<GuidanceNote[]>([])
+  const [appointmentsAll, setAppointmentsAll] = useState<Appointment[]>([])
+  const [profilesAll, setProfilesAll] = useState<StudentForm[]>([])
+  const [assessmentsAll, setAssessmentsAll] = useState<StudentForm[]>([])
 
   const me = useMemo(() => users.find(u => u.id === meId && !u.archived) ?? null, [users, meId])
 
@@ -84,7 +95,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   latest.current = { me, users, students, sessions, messages }
 
   const loadAll = useCallback(async () => {
-    const [u, st, se, ms, md, an, au, gd] = await Promise.all([
+    const [u, st, se, ms, md, an, au, gd, ap, pf, asx] = await Promise.all([
       idb.getAll<User>('users'),
       idb.getAll<Student>('students'),
       idb.getAll<Session>('sessions'),
@@ -93,6 +104,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       idb.getAll<Announcement>('announcements'),
       idb.getAll<AuditEntry>('audit'),
       idb.getAll<GuidanceNote>('guidance'),
+      idb.getAll<Appointment>('appointments'),
+      idb.getAll<StudentForm>('profiles'),
+      idb.getAll<StudentForm>('assessments'),
     ])
     setUsers(u)
     setStudents(st)
@@ -102,6 +116,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setAnnouncements(an.sort(byDateDesc))
     setAudit(au.sort((a, b) => b.at.localeCompare(a.at)))
     setGuidanceAll(gd.sort(byDateDesc))
+    setAppointmentsAll(ap)
+    setProfilesAll(pf)
+    setAssessmentsAll(asx)
     return u
   }, [])
 
@@ -109,11 +126,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     let cancelled = false
     ;(async () => {
       try {
-        await seedIfEmpty()
-        const u = await loadAll()
         void requestPersistence()
-        const saved = localStorage.getItem(SESSION_KEY)
-        if (!cancelled && saved && u.some(x => x.id === saved && !x.archived)) setMeId(saved)
+        const { data } = await supabase.auth.getSession()
+        if (data.session) {
+          const u = await loadAll()
+          const id = data.session.user.id
+          if (!cancelled && u.some(x => x.id === id && !x.archived)) setMeId(id)
+          else await supabase.auth.signOut()
+        }
       } finally {
         if (!cancelled) setReady(true)
       }
@@ -122,6 +142,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       cancelled = true
     }
   }, [loadAll])
+
+  // Başkalarının yaptığı değişiklikleri (yeni mesaj, seans) görmek için düzenli yenileme.
+  useEffect(() => {
+    if (!meId) return
+    const refresh = () => { if (document.visibilityState === 'visible') void loadAll().catch(() => undefined) }
+    const timer = setInterval(refresh, 20000)
+    window.addEventListener('focus', refresh)
+    return () => { clearInterval(timer); window.removeEventListener('focus', refresh) }
+  }, [meId, loadAll])
 
   const log = useCallback(async (category: AuditCategory, action: string, detail: string, actor?: User | null) => {
     const who = actor ?? latest.current.me
@@ -217,6 +246,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return g.sharedWithParent
     })
   }, [me, guidanceAll, visibleStudents])
+  const visibleAppointments = useMemo(() => {
+    if (!me) return []
+    if (me.role === 'admin') return appointmentsAll.filter(a => !a.archived)
+    const ids = new Set(visibleStudents.map(s => s.id))
+    return appointmentsAll.filter(a => !a.archived && ids.has(a.studentId) && (me.role !== 'teacher' || a.teacherId === me.id))
+  }, [me, appointmentsAll, visibleStudents])
+  // Genel bilgi: öğretmen yalnızca kendi öğrencilerinin formunu görür, veli görmez. Ön değerlendirme: yalnızca müdür ve rehber.
+  const visibleProfiles = useMemo(() => {
+    if (!me || me.role === 'parent') return []
+    if (me.role === 'admin') return profilesAll
+    const ids = new Set(visibleStudents.map(s => s.id))
+    return profilesAll.filter(p => ids.has(p.studentId))
+  }, [me, profilesAll, visibleStudents])
+  const visibleAssessments = useMemo(() => (me && (me.role === 'admin' || me.role === 'counselor') ? assessmentsAll : []), [me, assessmentsAll])
   const visibleMedia = useMemo(() => filterFor(me, students, media), [me, students, media])
 
   const store: Store = {
@@ -230,6 +273,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     announcements,
     audit: me?.role === 'admin' ? audit : [],
     guidance: visibleGuidance,
+    appointments: visibleAppointments,
+    profiles: visibleProfiles,
+    assessments: visibleAssessments,
     userById: id => {
       const found = users.find(u => u.id === id)
       return found && me?.role !== 'admin' ? { ...found, passwordHash: '' } : found
@@ -255,20 +301,106 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }).length
     },
 
+    addAppointment: async ({ studentId, teacherId, date, time, repeatWeeks }) => {
+      const user = requireMe()
+      if (user.role !== 'admin' && user.role !== 'teacher') throw new Error('Randevu ekleme yetkiniz yok.')
+      const student = visibleStudents.find(s => s.id === studentId)
+      if (!student) throw new Error('Öğrenci bulunamadı.')
+      const tid = user.role === 'teacher' ? user.id : teacherId
+      if (!teachersOf(student).includes(tid)) throw new Error('Bu öğretmen öğrenciye atanmış değil.')
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) throw new Error('Tarih ve saat geçersiz.')
+      const weeks = Math.min(Math.max(Math.round(repeatWeeks ?? 1), 1), 12)
+      const created: Appointment[] = []
+      for (let k = 0; k < weeks; k++) {
+        const d = new Date(`${date}T12:00:00`)
+        d.setDate(d.getDate() + 7 * k)
+        created.push({ id: uid('ap'), studentId, teacherId: tid, date: ymd(d), time, status: 'planned', createdAt: new Date().toISOString() })
+      }
+      for (const a of created) await idb.put('appointments', a)
+      setAppointmentsAll(list => [...list, ...created])
+      await log('seans', 'Randevu planlandı', `${student.name} · ${date} ${time}${weeks > 1 ? ` (${weeks} hafta)` : ''}`)
+    },
+
+    setApptStatus: async (id, status) => {
+      const user = requireMe()
+      const ap = appointmentsAll.find(a => a.id === id)
+      if (!ap || !(user.role === 'admin' || (user.role === 'teacher' && ap.teacherId === user.id))) throw new Error('Bu işlem için yetkiniz yok.')
+      const updated: Appointment = { ...ap, status }
+      await idb.put('appointments', updated)
+      setAppointmentsAll(list => list.map(a => (a.id === id ? updated : a)))
+      const student = students.find(s => s.id === ap.studentId)
+      const names = { planned: 'planlı', attended: 'geldi', absent: 'gelmedi', excused: 'mazeretli', cancelled: 'iptal' }
+      await log('seans', `Randevu: ${names[status]}`, `${student?.name ?? ''} · ${ap.date} ${ap.time}`)
+      if (status === 'absent' && student && ap.status !== 'absent') {
+        // Devamsızlık bilgisi veli konuşmasına düşer; öğretmen, yönetici ve rehber de görür.
+        const note: Message = { id: uid('m'), studentId: student.id, senderId: user.id, senderName: user.name, senderRole: user.role, text: `📅 ${ap.date} ${ap.time} randevusuna gelinmedi.`, createdAt: new Date().toISOString(), readBy: [user.id], mediaIds: [] }
+        await idb.put('messages', note)
+        setMessages(list => [...list, note])
+      }
+    },
+
+    transferTeacher: async (fromId, toId) => {
+      const user = requireMe()
+      if (user.role !== 'admin') throw new Error('Sadece yönetici öğretmen devri yapabilir.')
+      const from = users.find(u => u.id === fromId && u.role === 'teacher')
+      const to = users.find(u => u.id === toId && u.role === 'teacher' && !u.archived)
+      if (!from || !to || fromId === toId) throw new Error('Devir için iki farklı öğretmen seçin.')
+      const moved: Student[] = []
+      for (const s of students.filter(x => !x.archived && teachersOf(x).includes(fromId))) {
+        const all = teachersOf(s).map(id => (id === fromId ? toId : id)).filter((id, i, a) => a.indexOf(id) === i)
+        moved.push({ ...s, teacherId: all[0], teacherIds: all.slice(1) })
+      }
+      const today = ymd(new Date())
+      const appts = appointmentsAll.filter(a => a.teacherId === fromId && a.status === 'planned' && a.date >= today && moved.some(m => m.id === a.studentId)).map(a => ({ ...a, teacherId: toId }))
+      for (const m of moved) await idb.put('students', m)
+      for (const a of appts) await idb.put('appointments', a)
+      setStudents(list => list.map(s => moved.find(m => m.id === s.id) ?? s))
+      setAppointmentsAll(list => list.map(a => appts.find(x => x.id === a.id) ?? a))
+      await log('yonetim', 'Öğretmen devri', `${from.name} → ${to.name}: ${moved.length} öğrenci, ${appts.length} randevu`)
+      return { students: moved.length, appointments: appts.length }
+    },
+
+    saveProfile: async (studentId, fields) => {
+      const user = requireMe()
+      if (user.role !== 'admin' && user.role !== 'counselor') throw new Error('Bu formu yalnızca müdür ve rehberlik düzenleyebilir.')
+      const student = students.find(s => s.id === studentId)
+      if (!student) throw new Error('Öğrenci bulunamadı.')
+      const record: StudentForm = { id: studentId, studentId, fields, updatedAt: new Date().toISOString(), updatedBy: user.name }
+      await idb.put('profiles', record)
+      setProfilesAll(list => [...list.filter(p => p.id !== studentId), record])
+      await log('rehberlik', 'Genel bilgi formu güncellendi', student.name)
+    },
+
+    saveAssessment: async (studentId, fields) => {
+      const user = requireMe()
+      if (user.role !== 'admin' && user.role !== 'counselor') throw new Error('Ön değerlendirmeyi yalnızca müdür ve rehberlik düzenleyebilir.')
+      const student = students.find(s => s.id === studentId)
+      if (!student) throw new Error('Öğrenci bulunamadı.')
+      const record: StudentForm = { id: studentId, studentId, fields, updatedAt: new Date().toISOString(), updatedBy: user.name }
+      await idb.put('assessments', record)
+      setAssessmentsAll(list => [...list.filter(a => a.id !== studentId), record])
+      await log('rehberlik', 'Ön değerlendirme kaydedildi', student.name)
+    },
+
     login: async (email, password) => {
-      const user = users.find(u => u.email.toLowerCase() === email.trim().toLowerCase())
-      const hash = await hashPassword(password)
-      if (!user || user.archived || user.passwordHash !== hash) throw new Error('E-posta veya şifre hatalı.')
-      localStorage.setItem(SESSION_KEY, user.id)
+      const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
+      if (error || !data.user) throw new Error('E-posta veya şifre hatalı.')
+      const all = await loadAll()
+      const user = all.find(u => u.id === data.user.id && !u.archived)
+      if (!user) {
+        await supabase.auth.signOut()
+        throw new Error('Hesabınız henüz kurumda tanımlanmamış. Lütfen yöneticiyle görüşün.')
+      }
       setMeId(user.id)
       await log('giris', 'Giriş yapıldı', user.email, user)
     },
 
     logout: async () => {
       const current = latest.current.me
-      localStorage.removeItem(SESSION_KEY)
+      if (current) await log('giris', 'Çıkış yapıldı', current.email, current).catch(() => undefined)
+      await supabase.auth.signOut()
       setMeId(null)
-      if (current) await log('giris', 'Çıkış yapıldı', current.email, current)
+      window.location.reload() // bellekteki tüm veriyi temizler
     },
 
     addSession: async input => {
@@ -348,7 +480,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       await log('seans', status === 'done' ? 'Ev çalışması yapıldı' : 'Ev çalışması yapılamadı', student.name)
     },
 
-    sendMessage: async ({ studentId, text, files, channel, staffTeacherId }) => {
+    sendMessage: async ({ studentId, text, files, channel, staffTeacherId, toTeacherId }) => {
       const user = requireMe()
       if (channel === 'staff' && user.role !== 'admin' && user.role !== 'teacher') throw new Error('Bu yazışmaya erişim yetkiniz yok.')
       const student = latest.current.students.find(s => s.id === studentId)
@@ -356,6 +488,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const body = text.trim()
       if (!body && files.length === 0) throw new Error('Mesaj veya dosya ekleyin.')
       // Özel yazışma yalnızca müdür ile ilgili öğretmen arasındadır.
+      let toTeacher: string | undefined
+      if (channel !== 'staff') {
+        if (user.role === 'teacher') toTeacher = user.id
+        else if (user.role === 'parent') {
+          const ts = teachersOf(student)
+          toTeacher = toTeacherId ?? (ts.length === 1 ? ts[0] : undefined)
+          if (!toTeacher || !ts.includes(toTeacher)) throw new Error('Mesajın gideceği öğretmeni seçin.')
+        }
+      }
       let peer: string | undefined
       if (channel === 'staff') {
         peer = user.role === 'teacher' ? user.id : (staffTeacherId ?? student.teacherId)
@@ -370,6 +511,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         senderName: user.name,
         senderRole: user.role,
         text: body,
+        toTeacherId: toTeacher,
         createdAt: new Date().toISOString(),
         readBy: [user.id],
         mediaIds: stored.map(m => m.id),
@@ -552,13 +694,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
 
     resetDemo: async () => {
-      const user = requireMe()
-      if (user.role !== 'admin') throw new Error('Bu işlem için yönetici yetkisi gerekir.')
-      await resetAll()
-      localStorage.removeItem(SESSION_KEY)
-      setMeId(null)
-      await seedIfEmpty()
-      await loadAll()
+      throw new Error('Gerçek sistemde demo verisi sıfırlanamaz.')
     },
   }
 
@@ -573,7 +709,10 @@ function filterFor<T extends { studentId: string; archived?: boolean }>(me: User
   return items.filter(item => {
     if (!allowed.has(item.studentId) || item.archived) return false
     const message = item as unknown as Message
-    if (message.channel !== 'staff') return true
+    if (message.channel !== 'staff') {
+      const t = convTeacherOf(message)
+      return me.role !== 'teacher' || !t || t === me.id
+    }
     // Özel kanal: veli ve rehber hiç görmez; öğretmen yalnızca kendi yazışmasını görür.
     return me.role === 'teacher' && staffPeerOf(message, byId.get(item.studentId)) === me.id
   })

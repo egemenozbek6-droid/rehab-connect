@@ -12,7 +12,7 @@ import { useToast } from '../lib/toastContext'
 import type { ModulePick } from '../types'
 import { Announcements } from './Messages'
 
-export function TeacherHome({ onSession, onMessage, onGo }: { onSession: (studentId: string) => void; onMessage: (studentId: string) => void; onGo: (tab: 'session' | 'messages' | 'report') => void }) {
+export function TeacherHome({ onSession, onMessage, onGo }: { onSession: (studentId: string) => void; onMessage: (studentId: string) => void; onGo: (tab: 'session' | 'messages' | 'report' | 'calendar' | 'files') => void }) {
   const { me, students, sessions, guidance, monthlyCount, unreadCount, userById } = useStore()
   const [q, setQ] = useState('')
   if (!me) return null
@@ -35,8 +35,10 @@ export function TeacherHome({ onSession, onMessage, onGo }: { onSession: (studen
         ]} />
         <Quick items={[
           { icon: '➕', label: 'Seans gir', onClick: () => onGo('session') },
-          { icon: '💬', label: 'Mesajlar', onClick: () => onGo('messages'), badge: unreadCount() },
+          { icon: '✏️', label: 'Mesaj yaz', onClick: () => onGo('messages'), badge: unreadCount() },
           { icon: '📄', label: 'Rapor', onClick: () => onGo('report') },
+          { icon: '📅', label: 'Takvim', onClick: () => onGo('calendar') },
+          { icon: '📋', label: 'Öğrenci bilgisi', onClick: () => onGo('files') },
         ]} />
         <Announcements />
         {guidance.length > 0 && (

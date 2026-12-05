@@ -150,7 +150,7 @@ export function GuidanceScreen() {
   )
 }
 
-export function CounselorHome({ onGo }: { onGo: (tab: 'archive' | 'guidance' | 'messages' | 'report') => void }) {
+export function CounselorHome({ onGo }: { onGo: (tab: 'archive' | 'guidance' | 'messages' | 'report' | 'calendar' | 'files') => void }) {
   const { me, students, guidance, sessions, unreadCount } = useStore()
   const [adding, setAdding] = useState(false)
   const [view, setView] = useState<'follow' | 'nonote'>('follow')
@@ -176,8 +176,10 @@ export function CounselorHome({ onGo }: { onGo: (tab: 'archive' | 'guidance' | '
         <Quick items={[
           { icon: '➕', label: 'Yeni kayıt', onClick: () => setAdding(true) },
           { icon: '🗂️', label: 'Öğrenciler', onClick: () => onGo('archive') },
-          { icon: '💬', label: 'Mesajlar', onClick: () => onGo('messages'), badge: unreadCount() },
+          { icon: '✏️', label: 'Mesaj yaz', onClick: () => onGo('messages'), badge: unreadCount() },
           { icon: '📄', label: 'Rapor', onClick: () => onGo('report') },
+          { icon: '📅', label: 'Takvim', onClick: () => onGo('calendar') },
+          { icon: '📋', label: 'Öğrenci dosyası', onClick: () => onGo('files') },
         ]} />
         <Segmented value={view} onChange={setView} options={[{ value: 'follow', label: `Takip (${follow.length})` }, { value: 'nonote', label: `Kaydı olmayan (${noNote.length})` }]} />
         {view === 'follow' && (follow.length === 0 ? <Empty icon="✅" title="Bekleyen takip yok" /> : follow.slice(0, 10).map(g => <GuidanceItem key={g.id} g={g} studentName={nameOf(g.studentId)} canManage />))}

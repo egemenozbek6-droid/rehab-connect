@@ -1,3 +1,4 @@
+import { UpcomingAppointments } from './Calendar'
 import { useState } from 'react'
 import { useStore } from '../store'
 import { MediaStrip } from '../components/MediaViews'
@@ -21,7 +22,7 @@ function ChildPicker({ children, value, onChange }: { children: { id: string; na
   return <Segmented value={value} onChange={onChange} options={children.map(c => ({ value: c.id, label: c.name.split(' ')[0] }))} />
 }
 
-export function ParentHome({ go }: { go: (tab: 'sessions' | 'messages') => void }) {
+export function ParentHome({ go }: { go: (tab: 'sessions' | 'messages' | 'calendar') => void }) {
   const { me, sessions, media, guidance, userById, unreadCount, setHomeworkStatus } = useStore()
   const { children, child, setSelected } = useChild()
   if (!me) return null
@@ -57,6 +58,7 @@ export function ParentHome({ go }: { go: (tab: 'sessions' | 'messages') => void 
         ]} />
         <Announcements />
         <ChildPicker children={children} value={child.id} onChange={setSelected} />
+        <UpcomingAppointments studentId={child.id} onAll={() => go('calendar')} />
         <div className="card">
           <div className="card-title">{child.name}</div>
           <div className="card-sub">Öğretmeni: {userById(child.teacherId)?.name ?? '—'}</div>

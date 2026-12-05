@@ -14,7 +14,7 @@ import type { AuditCategory, Media, Student, User } from '../types'
 
 const categoryLabel: Record<AuditCategory, string> = { giris: 'Giriş', mesaj: 'Mesaj', seans: 'Seans', medya: 'Medya', yonetim: 'Yönetim', rehberlik: 'Rehberlik' }
 
-export function AdminHome({ onAudit, onGallery, onGo }: { onAudit: () => void; onGallery: () => void; onGo: (tab: 'archive' | 'messages' | 'manage' | 'report') => void }) {
+export function AdminHome({ onAudit, onGallery, onGo }: { onAudit: () => void; onGallery: () => void; onGo: (tab: 'archive' | 'messages' | 'manage' | 'report' | 'calendar' | 'transfer' | 'files') => void }) {
   const { me, users, students, sessions, media, audit, announce } = useStore()
   const toast = useToast()
   const [text, setText] = useState('')
@@ -83,6 +83,12 @@ export function AdminHome({ onAudit, onGallery, onGo }: { onAudit: () => void; o
           <button onClick={() => onGo('report')}><span>📄</span>Rapor</button>
         </div>
 
+        <div className="quick" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
+          <button onClick={() => onGo('messages')}><span>✏️</span>Mesaj yaz</button>
+          <button onClick={() => onGo('calendar')}><span>📅</span>Takvim</button>
+          <button onClick={() => onGo('transfer')}><span>🔁</span>Öğretmen devri</button>
+          <button onClick={() => onGo('files')}><span>📋</span>Öğrenci dosyası</button>
+        </div>
         <AttentionPanel />
 
         <h3 className="section-heading">👩‍🏫 Bu ay öğretmen seans özeti</h3>

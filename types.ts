@@ -52,6 +52,8 @@ export type Message = {
   channel?: 'staff'
   /** Özel (yönetim) yazışmada karşı taraftaki öğretmen; öğretmenler birbirinin yazışmasını görmez. */
   staffTeacherId?: string
+  /** Veli konuşmasında hangi öğretmenle yazışıldığı (öğretmenler birbirinin konuşmasını görmez). */
+  toTeacherId?: string
   archived?: boolean
 }
 
@@ -127,4 +129,27 @@ export type GuidanceNote = {
   sharedWithTeachers: boolean
   createdAt: string
   archived?: boolean
+}
+
+export type ApptStatus = 'planned' | 'attended' | 'absent' | 'excused' | 'cancelled'
+/** Randevu + devam durumu: tek kayıt hem planı hem devamsızlık takibini tutar. */
+export type Appointment = {
+  id: string
+  studentId: string
+  teacherId: string
+  date: string // YYYY-AA-GG
+  time: string // SS:DD
+  status: ApptStatus
+  note?: string
+  createdAt: string
+  archived?: boolean
+}
+
+/** Öğrenci başına tek kayıt: genel bilgi formu ve rehberlik ön değerlendirmesi aynı yapıyı kullanır. */
+export type StudentForm = {
+  id: string // = studentId
+  studentId: string
+  fields: Record<string, string>
+  updatedAt: string
+  updatedBy: string
 }
