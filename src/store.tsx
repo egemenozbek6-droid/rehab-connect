@@ -2,12 +2,11 @@ import { convTeacherOf, isLimited, staffPeerOf, teachersOf } from './lib/access'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { hashPassword, uid } from './lib/crypto'
 import { MAX_MODULES_PER_SESSION, MONTHLY_SESSION_LIMIT, currentMonthKey, monthKeyOf } from './lib/dates'
-import { idb, requestPersistence, resetAll } from './lib/idb'
-import { seedIfEmpty } from './lib/seed'
+import { idb, requestPersistence } from './lib/idb'
+import { supabase } from './lib/supabase'
 import { ymd } from './lib/dates'
 import type { Announcement, Appointment, ApptStatus, AuditCategory, AuditEntry, BlobRecord, GuidanceKind, GuidanceNote, Media, Message, ModulePick, Prepared, Role, Session, Student, StudentForm, User } from './types'
 
-const SESSION_KEY = 'rc.session'
 
 export type SessionInput = {
   studentId: string
@@ -127,11 +126,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     let cancelled = false
     ;(async () => {
       try {
-        await seedIfEmpty()
-        const u = await loadAll()
         void requestPersistence()
-        const saved = localStorage.getItem(SESSION_KEY)
-        if (!cancelled && saved && u.some(x => x.id === saved && !x.archived)) setMeId(saved)
+        const { data } = await supabase.auth.getSession()
+        if (data.session) {
+          const u = await loadAll()
+          const id = data.session.user.id
+          if (!cancelled && u.some(x => x.id === id && !x.archived)) setMeId(id)
+          else await supabase.auth.signOut()
+        }
       } finally {
         if (!cancelled) setReady(true)
       }
@@ -140,6 +142,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       cancelled = true
     }
   }, [loadAll])
+
+  // Başkalarının yaptığı değişiklikleri (yeni mesaj, seans) görmek için düzenli yenileme.
+  useEffect(() => {
+    if (!meId) return
+    const refresh = () => { if (document.visibilityState === 'visible') void loadAll().catch(() => undefined) }
+    const timer = setInterval(refresh, 20000)
+    window.addEventListener('focus', refresh)
+    return () => { clearInterval(timer); window.removeEventListener('focus', refresh) }
+  }, [meId, loadAll])
 
   const log = useCallback(async (category: AuditCategory, action: string, detail: string, actor?: User | null) => {
     const who = actor ?? latest.current.me
@@ -372,19 +383,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
 
     login: async (email, password) => {
-      const user = users.find(u => u.email.toLowerCase() === email.trim().toLowerCase())
-      const hash = await hashPassword(password)
-      if (!user || user.archived || user.passwordHash !== hash) throw new Error('E-posta veya şifre hatalı.')
-      localStorage.setItem(SESSION_KEY, user.id)
+      const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
+      if (error || !data.user) throw new Error('E-posta veya şifre hatalı.')
+      const all = await loadAll()
+      const user = all.find(u => u.id === data.user.id && !u.archived)
+      if (!user) {
+        await supabase.auth.signOut()
+        throw new Error('Hesabınız henüz kurumda tanımlanmamış. Lütfen yöneticiyle görüşün.')
+      }
       setMeId(user.id)
       await log('giris', 'Giriş yapıldı', user.email, user)
     },
 
     logout: async () => {
       const current = latest.current.me
-      localStorage.removeItem(SESSION_KEY)
+      if (current) await log('giris', 'Çıkış yapıldı', current.email, current).catch(() => undefined)
+      await supabase.auth.signOut()
       setMeId(null)
-      if (current) await log('giris', 'Çıkış yapıldı', current.email, current)
+      window.location.reload() // bellekteki tüm veriyi temizler
     },
 
     addSession: async input => {
@@ -678,13 +694,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
 
     resetDemo: async () => {
-      const user = requireMe()
-      if (user.role !== 'admin') throw new Error('Bu işlem için yönetici yetkisi gerekir.')
-      await resetAll()
-      localStorage.removeItem(SESSION_KEY)
-      setMeId(null)
-      await seedIfEmpty()
-      await loadAll()
+      throw new Error('Gerçek sistemde demo verisi sıfırlanamaz.')
     },
   }
 

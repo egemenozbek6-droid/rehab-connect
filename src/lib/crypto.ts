@@ -10,4 +10,5 @@ export async function hashPassword(password: string): Promise<string> {
   return 'weak-' + h.toString(16)
 }
 
-export const uid = (prefix: string) => `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
+// Sunucu (Postgres) UUID bekler; önek yalnızca eski çağrılarla uyumluluk için duruyor.
+export const uid = (_prefix: string) => crypto.randomUUID()
