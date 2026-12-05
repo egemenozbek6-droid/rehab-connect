@@ -249,3 +249,7 @@ textarea.input { resize: vertical; font-family: inherit; }
 .badge-red{background:#fee2e2;color:#b91c1c}
 .badge-gray{background:#e2e8f0;color:#475569}
 .btn-row{display:flex;flex-wrap:wrap;gap:6px}
+
+/* Dokunma/basma efekti yok: kartlar ve butonlar basınca yerinde sabit kalır */
+*{-webkit-tap-highlight-color:transparent}
+.card,.btn,.row-card,.quick button{transform:none!important}
