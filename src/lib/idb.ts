@@ -1,7 +1,7 @@
 const DB_NAME = 'rehabconnect'
-const DB_VERSION = 3
+const DB_VERSION = 4
 
-export const STORES = ['users', 'students', 'sessions', 'messages', 'media', 'blobs', 'audit', 'announcements', 'guidance', 'appointments'] as const
+export const STORES = ['users', 'students', 'sessions', 'messages', 'media', 'blobs', 'audit', 'announcements', 'guidance', 'appointments', 'profiles', 'assessments'] as const
 export type StoreName = (typeof STORES)[number]
 
 let dbPromise: Promise<IDBDatabase> | null = null

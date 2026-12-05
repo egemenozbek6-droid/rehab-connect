@@ -2,7 +2,7 @@ import { hashPassword } from './crypto'
 import { idb } from './idb'
 import { teachersOf } from './access'
 import { ymd } from './dates'
-import type { Announcement, Appointment, GuidanceNote, AuditEntry, Message, Session, Student, User } from '../types'
+import type { Announcement, Appointment, StudentForm, GuidanceNote, AuditEntry, Message, Session, Student, User } from '../types'
 
 const daysAgo = (days: number, hour = 14, minute = 30) => {
   const d = new Date()
@@ -41,6 +41,13 @@ async function addSampleExtras() {
     for (const [id, name, email, title] of teachers) await idb.put('users', { id, role: 'teacher', name, email, title, passwordHash: tp } satisfies User)
     for (const [id, name, email] of parents) await idb.put('users', { id, role: 'parent', name, email, passwordHash: pp } satisfies User)
     for (const [id, name, age, parentId, teacherId, teacherIds, kind] of kids) await idb.put('students', { id, name, age, parentId, teacherId, teacherIds, kind } satisfies Student)
+  }
+  if ((await idb.getAll<StudentForm>('profiles')).length === 0) {
+    const now = new Date().toISOString()
+    const prof = (studentId: string, fields: Record<string, string>): StudentForm => ({ id: studentId, studentId, fields, updatedAt: now, updatedBy: 'Zeynep Rehber' })
+    await idb.put('profiles', prof('s1', { birthDate: '2019-04-12', gender: 'Erkek', startDate: '2024-09-02', school: 'Anasınıfı', diagnosis: 'RAM raporu: Gelişimsel gecikme', ramEnd: '2027-06-30', health: 'Alerji yok', motherName: 'Ayşe Demir', motherPhone: '0541 100 00 01', emergency: 'Anneanne · 0532 000 00 01', siblings: '1 kız kardeş' }))
+    await idb.put('profiles', prof('s2', { birthDate: '2021-01-20', gender: 'Kız', startDate: '2025-01-13', diagnosis: 'Dil ve konuşma gecikmesi', motherName: 'Fatma Kara', motherPhone: '0541 100 00 02' }))
+    await idb.put('assessments', prof('s1', { date: '2024-08-28', reason: 'Konuşma ve motor gelişimde gecikme', history: 'Yürüme 18. ay, ilk kelimeler 30. ay', language: 'Tek kelimeyle ihtiyaçlarını ifade ediyor', motor: 'Denge ve top tutma becerileri gelişimde', social: 'Göz teması kısa süreli', recommendation: 'Fizyoterapi + dil ve konuşma terapisi, haftada 2 seans', summary: 'İki branşta destek eğitimi önerildi.' }))
   }
   if ((await idb.getAll<Appointment>('appointments')).length === 0) {
     const students = (await idb.getAll<Student>('students')).filter(s => !s.archived)

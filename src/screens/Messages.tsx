@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../store'
 import { AttachmentPicker, MediaStrip } from '../components/MediaViews'
 import { SessionCard } from '../components/SessionCard'
-import { staffPeerOf, teachersOf } from '../lib/access'
+import { convTeacherOf, staffPeerOf, teachersOf } from '../lib/access'
 import { Avatar, Empty, Field, Header, Segmented, Sheet, roleName } from '../components/ui'
 import { fmtDay, fmtTime } from '../lib/dates'
 import { useAttachments } from '../lib/useAttachments'
@@ -172,12 +172,16 @@ function ThreadView({ studentId, initialChannel = 'parent', onBack }: { studentI
 
   const teacherIds = student ? teachersOf(student) : []
   const [peerPick, setPeerPick] = useState<string | null>(null)
+  const [toPick, setToPick] = useState<string | null>(null)
+  // Veli iki öğretmenli öğrencide hangi öğretmene yazdığını seçer.
+  const toId = me?.role === 'parent' ? (toPick && teacherIds.includes(toPick) ? toPick : teacherIds[0]) : undefined
+  const multiTeacher = me?.role === 'parent' && teacherIds.length > 1
   // Özel yazışmada karşı taraf: öğretmen kendisi, müdür ise seçtiği öğretmen.
   const peerId = me?.role === 'teacher' ? me.id : (peerPick && teacherIds.includes(peerPick) ? peerPick : teacherIds[0])
 
   const thread = useMemo(
-    () => messages.filter(m => m.studentId === studentId && (channel === 'staff' ? m.channel === 'staff' && staffPeerOf(m, student) === peerId : m.channel !== 'staff')),
-    [messages, studentId, channel, peerId, student],
+    () => messages.filter(m => m.studentId === studentId && (channel === 'staff' ? m.channel === 'staff' && staffPeerOf(m, student) === peerId : m.channel !== 'staff' && (!multiTeacher || !convTeacherOf(m) || convTeacherOf(m) === toId))),
+    [messages, studentId, channel, peerId, student, multiTeacher, toId],
   )
   const unreadInChannel = unreadCount(studentId, channel)
   const unreadParent = unreadCount(studentId, 'parent')
@@ -202,7 +206,7 @@ function ThreadView({ studentId, initialChannel = 'parent', onBack }: { studentI
     if (sending || attachments.busy) return
     setSending(true)
     try {
-      await sendMessage({ studentId, text, files: attachments.items, channel: channel === 'staff' ? 'staff' : undefined, staffTeacherId: channel === 'staff' && isAdmin ? peerId : undefined })
+      await sendMessage({ studentId, text, files: attachments.items, channel: channel === 'staff' ? 'staff' : undefined, staffTeacherId: channel === 'staff' && isAdmin ? peerId : undefined, toTeacherId: toId })
       setText('')
       attachments.clear()
     } catch (error) {
@@ -233,6 +237,12 @@ function ThreadView({ studentId, initialChannel = 'parent', onBack }: { studentI
       {isAdmin && channel === 'staff' && teacherIds.length > 1 && (
         <Segmented value={peerId ?? ''} onChange={setPeerPick} options={teacherIds.map(id => ({ value: id, label: userById(id)?.name.split(' ')[0] ?? '—' }))} />
       )}
+      {multiTeacher && (
+        <div className="card" style={{ margin: '0 12px 8px' }}>
+          <div className="card-sub" style={{ marginBottom: 6 }}>Hangi öğretmene yazıyorsunuz?</div>
+          <Segmented value={toId ?? ''} onChange={setToPick} options={teacherIds.map(id => ({ value: id, label: `${userById(id)?.name.split(' ')[0] ?? ''}${userById(id)?.title ? ' · ' + userById(id)?.title : ''}` }))} />
+        </div>
+      )}
       <div className="thread-wrap">
         <div className="thread" aria-live="polite">
           {thread.length === 0 && <Empty icon="💬" title="Henüz mesaj yok" hint="İlk mesajı siz yazın." />}
@@ -248,6 +258,7 @@ function ThreadView({ studentId, initialChannel = 'parent', onBack }: { studentI
                 {showDay && <div className="day-sep">{day}</div>}
                 <div className={'bubble-row' + (own ? ' own' : '')}>
                   <div className={'bubble' + (own ? ' own' : '') + (message.archived ? ' is-archived' : '')}>
+                    {(isAdmin || me.role === 'counselor') && convTeacherOf(message) && <span className="bubble-name">Konuşma: {userById(convTeacherOf(message) as string)?.name}</span>}
                     {!own && <span className="bubble-name">{message.senderName} · {roleName(message.senderRole)}</span>}
                     {session ? (
                       <SessionCard session={session} teacherName={message.senderName} media={files} />

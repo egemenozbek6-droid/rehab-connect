@@ -52,6 +52,8 @@ export type Message = {
   channel?: 'staff'
   /** Özel (yönetim) yazışmada karşı taraftaki öğretmen; öğretmenler birbirinin yazışmasını görmez. */
   staffTeacherId?: string
+  /** Veli konuşmasında hangi öğretmenle yazışıldığı (öğretmenler birbirinin konuşmasını görmez). */
+  toTeacherId?: string
   archived?: boolean
 }
 
@@ -141,4 +143,13 @@ export type Appointment = {
   note?: string
   createdAt: string
   archived?: boolean
+}
+
+/** Öğrenci başına tek kayıt: genel bilgi formu ve rehberlik ön değerlendirmesi aynı yapıyı kullanır. */
+export type StudentForm = {
+  id: string // = studentId
+  studentId: string
+  fields: Record<string, string>
+  updatedAt: string
+  updatedBy: string
 }

@@ -8,6 +8,7 @@ import { AdminAudit, AdminGallery, AdminHome, AdminManage } from './screens/Admi
 import { ArchiveScreen } from './screens/Archive'
 import { CounselorHome, GuidanceScreen } from './screens/Guidance'
 import { CalendarScreen, TransferScreen } from './screens/Calendar'
+import { StudentFileScreen } from './screens/StudentFile'
 import { LoginScreen } from './screens/Login'
 import { MessagesScreen } from './screens/Messages'
 import { ParentHome, ParentSessions } from './screens/Parent'
@@ -15,7 +16,7 @@ import { ReportScreen } from './screens/Report'
 import { ProfileScreen } from './screens/Profile'
 import { TeacherHome, TeacherSession } from './screens/Teacher'
 
-type Tab = 'calendar' | 'transfer' | 'guidance' | 'archive' | 'report' | 'home' | 'sessions' | 'session' | 'messages' | 'gallery' | 'manage' | 'audit' | 'profile'
+type Tab = 'files' | 'calendar' | 'transfer' | 'guidance' | 'archive' | 'report' | 'home' | 'sessions' | 'session' | 'messages' | 'gallery' | 'manage' | 'audit' | 'profile'
 
 function Clock() {
   const [now, setNow] = useState(() => new Date())
@@ -102,6 +103,7 @@ function Shell() {
       {me.role === 'counselor' && tab === 'home' && <CounselorHome onGo={t => open(t)} />}
       {(me.role === 'admin' || me.role === 'counselor') && tab === 'archive' && <ArchiveScreen />}
       {(me.role === 'counselor' || me.role === 'admin') && tab === 'guidance' && <GuidanceScreen />}
+      {tab === 'files' && me.role !== 'parent' && <StudentFileScreen key={focusStudent ?? 'all'} initialStudentId={focusStudent} />}
       {tab === 'calendar' && <CalendarScreen />}
       {me.role === 'admin' && tab === 'transfer' && <TransferScreen onBack={() => open('home')} />}
       {tab === 'messages' && <MessagesScreen key={focusStudent ?? 'all'} focusStudentId={focusStudent} />}
