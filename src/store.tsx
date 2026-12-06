@@ -4,6 +4,7 @@ import { hashPassword, uid } from './lib/crypto'
 import { MAX_MODULES_PER_SESSION, MONTHLY_SESSION_LIMIT, currentMonthKey, monthKeyOf } from './lib/dates'
 import { fetchLastLogins, idb, requestPersistence } from './lib/idb'
 import { supabase } from './lib/supabase'
+import { toLoginEmail } from './lib/phoneLogin'
 import { ymd } from './lib/dates'
 import type { Announcement, Appointment, ApptStatus, AuditCategory, AuditEntry, BlobRecord, GuidanceKind, GuidanceNote, Media, Message, ModulePick, Prepared, Role, Session, Student, StudentForm, User } from './types'
 
@@ -36,6 +37,7 @@ type Store = {
   audit: AuditEntry[]
   lastLogins: Record<string, string> | null
   loadStudentHistory: (studentId: string) => Promise<void>
+  reloadAll: () => Promise<void>
   userById: (id: string) => User | undefined
   studentById: (id: string) => Student | undefined
   monthlyCount: (studentId: string, teacherId?: string) => number
@@ -408,6 +410,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     audit: me?.role === 'admin' ? audit : [],
     lastLogins: me?.role === 'admin' ? lastLogins : null,
     loadStudentHistory,
+    reloadAll: async () => { await loadAll() },
     guidance: visibleGuidance,
     appointments: visibleAppointments,
     profiles: visibleProfiles,
@@ -519,7 +522,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
 
     login: async (email, password) => {
-      const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
+      const { data, error } = await supabase.auth.signInWithPassword({ email: toLoginEmail(email), password })
       if (error || !data.user) throw new Error('E-posta veya şifre hatalı.')
       const all = await loadAll()
       const user = all.find(u => u.id === data.user.id && !u.archived)

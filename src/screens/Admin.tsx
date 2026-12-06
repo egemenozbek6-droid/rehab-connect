@@ -14,7 +14,7 @@ import type { AuditCategory, Media, Student, User } from '../types'
 
 const categoryLabel: Record<AuditCategory, string> = { giris: 'Giriş', mesaj: 'Mesaj', seans: 'Seans', medya: 'Medya', yonetim: 'Yönetim', rehberlik: 'Rehberlik' }
 
-export function AdminHome({ onAudit, onGallery, onGo }: { onAudit: () => void; onGallery: () => void; onGo: (tab: 'archive' | 'messages' | 'manage' | 'report' | 'calendar' | 'transfer' | 'files') => void }) {
+export function AdminHome({ onAudit, onGallery, onGo }: { onAudit: () => void; onGallery: () => void; onGo: (tab: 'archive' | 'messages' | 'manage' | 'report' | 'calendar' | 'transfer' | 'register' | 'files') => void }) {
   const { me, users, students, sessions, media, audit, announce } = useStore()
   const toast = useToast()
   const [text, setText] = useState('')
@@ -77,7 +77,7 @@ export function AdminHome({ onAudit, onGallery, onGo }: { onAudit: () => void; o
         </div>
 
         <div className="quick">
-          <button onClick={() => onGo('manage')}><span>➕</span>Yeni kayıt</button>
+          <button onClick={() => onGo('register')}><span>➕</span>Yeni kayıt</button>
           <button onClick={() => onGo('archive')}><span>🗂️</span>Arşiv</button>
           <button onClick={() => onGo('messages')}><span>💬</span>Mesajlar</button>
           <button onClick={() => onGo('report')}><span>📄</span>Rapor</button>

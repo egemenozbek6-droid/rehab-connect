@@ -34,8 +34,8 @@ export function LoginScreen() {
         <p>{APP_TAGLINE}</p>
       </div>
 
-      <label className="label" htmlFor="email">E-posta</label>
-      <input id="email" className="input" type="email" autoComplete="username" value={email} onChange={event => setEmail(event.target.value)} />
+      <label className="label" htmlFor="email">E-posta veya telefon</label>
+      <input id="email" className="input" type="text" inputMode="email" autoCapitalize="none" autoComplete="username" value={email} onChange={event => setEmail(event.target.value)} />
       <label className="label" htmlFor="password">Şifre</label>
       <input id="password" className="input" type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && email && password) void submit() }} />
       {error && <p className="form-warning" role="alert">{error}</p>}
