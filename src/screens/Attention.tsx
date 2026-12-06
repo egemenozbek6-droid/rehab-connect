@@ -18,7 +18,7 @@ function Block({ icon, title, items, empty }: { icon: string; title: string; ite
 
 /** Müdür için "dikkat gerektirenler" ve öğretmen aylık özeti. */
 export function AttentionPanel() {
-  const { users, students, sessions, audit, appointments, userById } = useStore()
+  const { users, students, sessions, audit, lastLogins, appointments, userById } = useStore()
   const month = currentMonthKey()
   const active = students.filter(s => !s.archived)
   const monthly = sessions.filter(s => !s.archived && monthKeyOf(s.createdAt) === month)
@@ -46,7 +46,7 @@ export function AttentionPanel() {
     .sort((a, b) => b.n - a.n)
     .map(x => `${x.s.name}: son 30 günde ${x.n} kez gelmedi`)
 
-  const lastLogin = (id: string) => audit.find(a => a.category === 'giris' && a.actorId === id && a.action.startsWith('Giri'))?.at
+  const lastLogin = (id: string) => lastLogins ? lastLogins[id] : audit.find(a => a.category === 'giris' && a.actorId === id && a.action.startsWith('Giri'))?.at
   const inactive = users
     .filter(u => u.role === 'parent' && !u.archived && active.some(s => s.parentId === u.id))
     .map(u => ({ u, at: lastLogin(u.id) }))

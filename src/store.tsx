@@ -2,7 +2,7 @@ import { convTeacherOf, isLimited, staffPeerOf, teachersOf } from './lib/access'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { hashPassword, uid } from './lib/crypto'
 import { MAX_MODULES_PER_SESSION, MONTHLY_SESSION_LIMIT, currentMonthKey, monthKeyOf } from './lib/dates'
-import { idb, requestPersistence } from './lib/idb'
+import { fetchLastLogins, idb, requestPersistence } from './lib/idb'
 import { supabase } from './lib/supabase'
 import { ymd } from './lib/dates'
 import type { Announcement, Appointment, ApptStatus, AuditCategory, AuditEntry, BlobRecord, GuidanceKind, GuidanceNote, Media, Message, ModulePick, Prepared, Role, Session, Student, StudentForm, User } from './types'
@@ -34,6 +34,7 @@ type Store = {
   media: Media[]
   announcements: Announcement[]
   audit: AuditEntry[]
+  lastLogins: Record<string, string> | null
   userById: (id: string) => User | undefined
   studentById: (id: string) => Student | undefined
   monthlyCount: (studentId: string, teacherId?: string) => number
@@ -76,6 +77,13 @@ export function useStore(): Store {
 const byDateAsc = <T extends { createdAt: string }>(a: T, b: T) => a.createdAt.localeCompare(b.createdAt)
 const byDateDesc = <T extends { createdAt: string }>(a: T, b: T) => b.createdAt.localeCompare(a.createdAt)
 
+/** Değişen satırları mevcut listeye id'ye göre ekler/günceller. */
+function mergeById<T extends { id: string }>(list: T[], changed: T[]): T[] {
+  const map = new Map(list.map(x => [x.id, x]))
+  for (const c of changed) map.set(c.id, c)
+  return [...map.values()]
+}
+
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false)
   const [meId, setMeId] = useState<string | null>(null)
@@ -86,6 +94,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [media, setMedia] = useState<Media[]>([])
   const [announcements, setAnnouncements] = useState<Announcement[]>([])
   const [audit, setAudit] = useState<AuditEntry[]>([])
+  const [lastLogins, setLastLogins] = useState<Record<string, string> | null>(null)
+  // Hafif yenileme: her tablo için son görülen değişiklik zamanı
+  const cursors = useRef<Record<string, string>>({})
+  const deltaOff = useRef(false)
+  const refreshing = useRef(false)
   const [guidanceAll, setGuidanceAll] = useState<GuidanceNote[]>([])
   const [appointmentsAll, setAppointmentsAll] = useState<Appointment[]>([])
   const [profilesAll, setProfilesAll] = useState<StudentForm[]>([])
@@ -121,7 +134,61 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setAppointmentsAll(ap)
     setProfilesAll(pf)
     setAssessmentsAll(asx)
+    const EPOCH = '1970-01-01T00:00:00.000Z'
+    const newest = (rows: object[], key: 'updatedAt' | 'at') => rows.reduce<string>((m, r) => { const v = (r as Record<string, string | undefined>)[key]; return v && v > m ? v : m }, EPOCH)
+    cursors.current = { sessions: newest(se, 'updatedAt'), messages: newest(ms, 'updatedAt'), media: newest(md, 'updatedAt'), announcements: newest(an, 'updatedAt'), guidance: newest(gd, 'updatedAt'), appointments: newest(ap, 'updatedAt'), audit: newest(au, 'at') }
+    setLastLogins(await fetchLastLogins())
     return u
+  }, [])
+
+  // Sık yenileme (20 sn): yalnızca değişen satırlar gelir. Sütun yoksa eski (tam) yönteme döner.
+  const refreshFast = useCallback(async () => {
+    if (refreshing.current) return
+    refreshing.current = true
+    try {
+      if (deltaOff.current) { await loadAll(); return }
+      const c = cursors.current
+      const isAdmin = latest.current.me?.role === 'admin'
+      const [se, ms, md, an, gd, ap, au] = await Promise.all([
+        idb.getChanged<Session>('sessions', c.sessions),
+        idb.getChanged<Message>('messages', c.messages),
+        idb.getChanged<Media>('media', c.media),
+        idb.getChanged<Announcement>('announcements', c.announcements),
+        idb.getChanged<GuidanceNote>('guidance', c.guidance),
+        idb.getChanged<Appointment>('appointments', c.appointments),
+        isAdmin ? idb.getChanged<AuditEntry>('audit', c.audit) : Promise.resolve([] as AuditEntry[]),
+      ])
+      const stamp = (key: string, rows: object[], field: 'updatedAt' | 'at' = 'updatedAt') => {
+        for (const r of rows) { const v = (r as Record<string, string | undefined>)[field]; if (v && v > (c[key] ?? '')) c[key] = v }
+      }
+      if (se.length) { stamp('sessions', se); setSessions(l => mergeById(l, se).sort(byDateDesc)) }
+      if (ms.length) { stamp('messages', ms); setMessages(l => mergeById(l, ms).sort(byDateAsc)) }
+      if (md.length) { stamp('media', md); setMedia(l => mergeById(l, md).sort(byDateDesc)) }
+      if (an.length) { stamp('announcements', an); setAnnouncements(l => mergeById(l, an).sort(byDateDesc)) }
+      if (gd.length) { stamp('guidance', gd); setGuidanceAll(l => mergeById(l, gd).sort(byDateDesc)) }
+      if (ap.length) { stamp('appointments', ap); setAppointmentsAll(l => mergeById(l, ap)) }
+      if (au.length) { stamp('audit', au, 'at'); setAudit(l => mergeById(l, au).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 300)) }
+    } catch (error) {
+      if (/updated_at|42703/i.test(error instanceof Error ? error.message : '')) deltaOff.current = true
+    } finally {
+      refreshing.current = false
+    }
+  }, [loadAll])
+
+  // Seyrek yenileme (5 dk): küçük ve nadir değişen tablolar
+  const refreshSlow = useCallback(async () => {
+    const [u, st, pf, asx, ll] = await Promise.all([
+      idb.getAll<User>('users'),
+      idb.getAll<Student>('students'),
+      idb.getAll<StudentForm>('profiles'),
+      idb.getAll<StudentForm>('assessments'),
+      fetchLastLogins(),
+    ])
+    setUsers(u)
+    setStudents(st)
+    setProfilesAll(pf)
+    setAssessmentsAll(asx)
+    setLastLogins(ll)
   }, [])
 
   useEffect(() => {
@@ -148,11 +215,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // Başkalarının yaptığı değişiklikleri (yeni mesaj, seans) görmek için düzenli yenileme.
   useEffect(() => {
     if (!meId) return
-    const refresh = () => { if (document.visibilityState === 'visible') void loadAll().catch(() => undefined) }
-    const timer = setInterval(refresh, 20000)
-    window.addEventListener('focus', refresh)
-    return () => { clearInterval(timer); window.removeEventListener('focus', refresh) }
-  }, [meId, loadAll])
+    let lastSlow = Date.now()
+    const slowIfDue = (afterMs: number) => {
+      if (Date.now() - lastSlow < afterMs) return
+      lastSlow = Date.now()
+      void refreshSlow().catch(() => undefined)
+    }
+    const tick = () => {
+      if (document.visibilityState !== 'visible') return
+      void refreshFast()
+      slowIfDue(5 * 60_000)
+    }
+    const onFocus = () => { void refreshFast(); slowIfDue(2 * 60_000) }
+    const timer = setInterval(tick, 20000)
+    window.addEventListener('focus', onFocus)
+    return () => { clearInterval(timer); window.removeEventListener('focus', onFocus) }
+  }, [meId, refreshFast, refreshSlow])
 
   const log = useCallback(async (category: AuditCategory, action: string, detail: string, actor?: User | null) => {
     const who = actor ?? latest.current.me
@@ -274,6 +352,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     media: visibleMedia,
     announcements,
     audit: me?.role === 'admin' ? audit : [],
+    lastLogins: me?.role === 'admin' ? lastLogins : null,
     guidance: visibleGuidance,
     appointments: visibleAppointments,
     profiles: visibleProfiles,

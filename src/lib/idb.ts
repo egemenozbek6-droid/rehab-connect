@@ -91,7 +91,31 @@ export const idb = {
     }
     const cfg = CFG[store]
     if (!cfg) return []
-    const rows = (await fetchAll(cfg.table)).map(r => fromDb(cfg, r))
+    let raw: Row[]
+    if (store === 'audit') {
+      // Günlük hızla büyür: yalnızca son 300 kayıt alınır (eski kayıtlar sunucuda durur).
+      const { data, error } = await supabase.from(cfg.table).select('*').order('at', { ascending: false }).limit(300)
+      if (error) fail(error)
+      raw = (data ?? []) as Row[]
+    } else raw = await fetchAll(cfg.table)
+    const rows = raw.map(r => fromDb(cfg, r))
+    rows.forEach(r => knownSet(store).add(r.id as string))
+    return rows as T[]
+  },
+
+  /** Verilen zamandan sonra değişen satırlar (updated_at; günlükte at). Hafif yenileme için. */
+  async getChanged<T>(store: StoreName, since: string): Promise<T[]> {
+    const cfg = CFG[store]
+    if (!cfg) return []
+    const col = store === 'audit' ? 'at' : 'updated_at'
+    const raw: Row[] = []
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await supabase.from(cfg.table).select('*').gte(col, since).order(col, { ascending: true }).range(from, from + 999)
+      if (error) fail(error)
+      raw.push(...((data ?? []) as Row[]))
+      if (!data || data.length < 1000) break
+    }
+    const rows = raw.map(r => fromDb(cfg, r))
     rows.forEach(r => knownSet(store).add(r.id as string))
     return rows as T[]
   },
@@ -140,6 +164,13 @@ export const idb = {
   async clear(_store: StoreName): Promise<void> {
     /* Sunucu verisi istemciden toplu silinmez. */
   },
+}
+
+/** Her kişinin son giriş zamanı (yalnızca yönetici için dolu döner). Fonksiyon kurulu değilse null. */
+export async function fetchLastLogins(): Promise<Record<string, string> | null> {
+  const { data, error } = await supabase.rpc('last_logins')
+  if (error || !Array.isArray(data)) return null
+  return Object.fromEntries((data as { actor_id: string; last_at: string }[]).map(r => [r.actor_id, new Date(r.last_at).toISOString()]))
 }
 
 export async function resetAll(): Promise<void> {
