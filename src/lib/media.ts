@@ -1,7 +1,7 @@
 import type { Prepared } from '../types'
 
 export const MAX_IMAGE_EDGE = 1600
-export const MAX_VIDEO_BYTES = 60 * 1024 * 1024
+export const MAX_VIDEO_BYTES = 45 * 1024 * 1024
 export const MAX_VIDEO_SECONDS = 60
 export const MAX_ATTACHMENTS = 6
 

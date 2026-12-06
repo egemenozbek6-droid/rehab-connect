@@ -1,62 +1,27 @@
 # Adım Adım
 
-Rehabilitasyon / özel eğitim merkezleri için **veli – öğretmen – yönetici** uygulaması (React + TypeScript + Vite).
+Üçel Özel Eğitim ve Rehabilitasyon Merkezi için **veli · öğretmen · rehber · yönetici** uygulaması
+(React + TypeScript + Vite, veri ve giriş için Supabase, yayın için Vercel).
 
 ## Roller
-
-| Rol | Görebildikleri / yapabildikleri |
+| Rol | Yapabildikleri |
 | --- | --- |
-| **Veli** | Yalnızca kendi çocuğunun seansları, ev çalışmaları, fotoğraf/videoları; öğretmenle mesajlaşma |
-| **Öğretmen** | Yalnızca kendine atanmış öğrenciler; seans girişi (en fazla 3 modül, ayda 8 seans), fotoğraf/video gönderimi, veliyle mesajlaşma |
-| **Yönetici** | Her konuşma, her seans, her fotoğraf/video; kullanıcı/öğrenci yönetimi; duyuru; arşivleme ve etkinlik günlüğü |
+| **Veli** | Yalnızca kendi çocuğunun seansları, ev çalışmaları, randevuları, fotoğraf/videoları; çocuğun öğretmenlerinden seçtiğine mesaj |
+| **Öğretmen** | Kendi öğrencileri: seans girişi, randevu/devam takibi, genel bilgi formunu görme, veliyle mesajlaşma |
+| **Rehber** | Tüm öğrenciler: rehberlik kayıtları, ön değerlendirme, genel bilgi formu, veli-öğretmen konuşmalarını görme |
+| **Yönetici** | Her şey: öğrenci/öğretmen yönetimi, öğretmen devri, duyuru, raporlar, şifre sıfırlama, etkinlik günlüğü |
 
-## Özellikler
+Yetkiler **sunucuda** (Supabase RLS) uygulanır; ekrandaki gizleme tek başına güvenlik sayılmaz.
 
-- E-posta + şifre ile giriş, rol bazlı görünürlük
-- Fotoğraflar yüklenmeden önce küçültülür (en uzun kenar 1600 px), videolar en fazla 60 sn / 60 MB
-- Medya, mesajlara ve seans bildirimlerine eklenir; yönetici tüm medyayı galeride filtreler, indirir, arşivler
-- Okunmamış mesaj rozetleri, öğrenci bazlı konuşmalar
-- Yönetici için etkinlik günlüğü (kim, ne zaman, ne yaptı) — silme yerine arşivleme
-- Mobil tam ekran, masaüstünde telefon çerçevesi
+## Kurulum (yeni bir Supabase projesi için)
+1. Supabase'te proje açın (bölge: Frankfurt) ve `supabase/schema.sql` dosyasını SQL Editor'de çalıştırın.
+2. Sırayla çalıştırın: `supabase/admin_set_password.sql`, ardından (varsa) hızlı yenileme SQL'i ve `supabase/media_fk_fix.sql`.
+3. Authentication > Users'tan yönetici hesabını açın (Auto Confirm), `profiles` satırını schema.sql sonundaki örnekle ekleyin.
+4. Vercel'e bağlayın. İsteğe bağlı ortam değişkenleri: `VITE_SUPABASE_URL`, `VITE_SUPABASE_KEY` (publishable anahtar).
+5. `npm install && npm run dev` ile yerelde çalıştırılır.
 
-## Çalıştırma
-
-```bash
-npm install
-npm run dev      # geliştirme
-npm run build    # üretim derlemesi
-```
-
-Demo hesapları (giriş ekranından tek tıkla doldurulur):
-
-- Yönetici: `mudur@rehab.com` / `admin123`
-- Öğretmen: `ayse.yilmaz@rehab.com` / `ogretmen123`
-- Veli: `ayse.demir@mail.com` / `veli123`
-
-## Veri nerede duruyor? (önemli)
-
-Bu sürüm **yerel çalışır**: tüm veri ve medya, kullanılan cihazın tarayıcısında (IndexedDB) saklanır.
-
-- Farklı cihazlar/kişiler birbirinin verisini **görmez**. Gerçek çok kullanıcılı kullanım için sunucu aşaması gerekir.
-- Tarayıcı verisi temizlenirse kayıtlar silinir (uygulama kalıcı depolama ister ama garanti değildir).
-- Rol kontrolleri şu an arayüz/istemci seviyesindedir; gerçek güvenlik sunucu tarafı yetkilendirme (ör. Supabase RLS) ile sağlanmalıdır.
-
-## Sunucuya geçiş planı
-
-Tüm veri erişimi `src/store.tsx` ve `src/lib/idb.ts` üzerinden geçer; ekranlar doğrudan veritabanına dokunmaz. Supabase'e geçişte:
-
-1. `idb.ts` çağrıları Supabase tablolarına (`users`, `students`, `sessions`, `messages`, `media`, `audit`, `announcements`) taşınır
-2. Medya dosyaları Supabase Storage'a yüklenir (`src/lib/useBlobUrl.ts` imzalı URL kullanır)
-3. `login` Supabase Auth'a bağlanır, rol kontrolleri Row Level Security politikalarına taşınır
-4. Çocuk verisi ve görselleri için KVKK aydınlatma/açık rıza metinleri eklenir
-
-## Klasör yapısı
-
-```
-src/
-  store.tsx          # durum, yetki kontrolü, işlemler, etkinlik günlüğü
-  types.ts
-  lib/               # idb, medya işleme, seed verisi, modül kataloğu, yardımcılar
-  components/        # Header, Sheet, medya görüntüleme, seans kartı...
-  screens/           # Login, Parent, Teacher, Admin, Messages, Profile
-```
+## Önemli notlar
+- Hesaplar şimdilik Supabase panelinden açılır; **demo hesap yoktur**.
+- Fotoğraf/videolar özel Storage kovasında (`media`) tutulur. Video sınırı 60 sn / 45 MB.
+- `service_role` / `secret` anahtarı kod deposuna **asla** konmaz.
+- Çocuk verisi ve görüntüsü özel nitelikli kişisel veridir; velilerden aydınlatma ve açık rıza alınmalıdır (KVKK).

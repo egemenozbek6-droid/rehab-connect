@@ -56,6 +56,14 @@ async function fetchAll(table: string): Promise<Row[]> {
   }
 }
 
+// Dosyalar Supabase Storage'daki özel 'media' kovasında tutulur: {öğrenci}/{dosya}. Erişimi kova kuralları (RLS) denetler.
+const mediaStudent = new Map<string, string>()
+const blobCache = new Map<string, Blob>()
+const blobPath = (id: string) => {
+  const student = mediaStudent.get(id.split(':')[0])
+  return student ? `${student}/${id.replace(':', '_')}` : null
+}
+
 const known: Record<string, Set<string>> = {}
 const knownSet = (store: string) => (known[store] ??= new Set<string>())
 
@@ -99,7 +107,10 @@ export const idb = {
       raw = (data ?? []) as Row[]
     } else raw = await fetchAll(cfg.table)
     const rows = raw.map(r => fromDb(cfg, r))
-    rows.forEach(r => knownSet(store).add(r.id as string))
+    rows.forEach(r => {
+      knownSet(store).add(r.id as string)
+      if (store === 'media') mediaStudent.set(r.id as string, r.studentId as string)
+    })
     return rows as T[]
   },
 
@@ -116,18 +127,40 @@ export const idb = {
       if (!data || data.length < 1000) break
     }
     const rows = raw.map(r => fromDb(cfg, r))
-    rows.forEach(r => knownSet(store).add(r.id as string))
+    rows.forEach(r => {
+      knownSet(store).add(r.id as string)
+      if (store === 'media') mediaStudent.set(r.id as string, r.studentId as string)
+    })
     return rows as T[]
   },
 
   async get<T>(store: StoreName, id: string): Promise<T | undefined> {
-    if (store === 'blobs') return undefined
+    if (store === 'blobs') {
+      const cached = blobCache.get(id)
+      if (cached) return { id, blob: cached } as T
+      const path = blobPath(id)
+      if (!path) return undefined
+      const { data, error } = await supabase.storage.from('media').download(path)
+      if (error || !data) return undefined
+      if (data.size < 3 * 1024 * 1024) blobCache.set(id, data) // küçük dosyalar (önizleme, fotoğraf) tekrar indirilmez
+      return { id, blob: data } as T
+    }
     return (await this.getAll<T & { id: string }>(store)).find(r => r.id === id)
   },
 
   async put<T extends { id: string }>(store: StoreName, value: T): Promise<void> {
-    if (store === 'blobs') throw new Error('Fotoğraf ve video yükleme bir sonraki güncellemede eklenecek.')
     const v = value as unknown as Row & { id: string }
+    if (store === 'blobs') {
+      const studentId = v.studentId as string | undefined
+      if (!studentId) throw new Error('Dosya için öğrenci bilgisi eksik.')
+      mediaStudent.set(v.id.split(':')[0], studentId)
+      const path = blobPath(v.id)
+      if (!path) throw new Error('Dosya yolu oluşturulamadı.')
+      const blob = v.blob as Blob
+      const { error } = await supabase.storage.from('media').upload(path, blob, { contentType: blob.type || 'application/octet-stream' })
+      if (error) fail(error)
+      return
+    }
     if (store === 'students') return putStudent(v as Row & { id: string; teacherId: string })
     if (store === 'users') {
       const { data, error } = await supabase.from('profiles').update({ name: v.name, phone: v.phone ?? null, title: v.title ?? null, archived: v.archived ?? false, role: v.role }).eq('id', v.id).select('id')
@@ -158,8 +191,11 @@ export const idb = {
     knownSet(store).add(v.id)
   },
 
-  async remove(_store: StoreName, _id: string): Promise<void> {
-    /* Silme yok: kayıtlar arşivlenir. */
+  async remove(store: StoreName, id: string): Promise<void> {
+    // Kayıtlar silinmez, arşivlenir; yalnızca yarım kalan dosya yüklemesi temizlenir.
+    if (store !== 'blobs') return
+    const path = blobPath(id)
+    if (path) await supabase.storage.from('media').remove([path])
   },
   async clear(_store: StoreName): Promise<void> {
     /* Sunucu verisi istemciden toplu silinmez. */

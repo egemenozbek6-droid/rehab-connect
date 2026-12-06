@@ -97,7 +97,7 @@ export type AuditEntry = {
   detail: string
 }
 
-export type BlobRecord = { id: string; blob: Blob }
+export type BlobRecord = { id: string; blob: Blob; studentId?: string }
 
 export type Prepared = {
   kind: 'image' | 'video'

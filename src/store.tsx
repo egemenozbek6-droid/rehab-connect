@@ -268,10 +268,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     try {
       for (const file of files) {
         const id = uid('md')
-        await idb.put<BlobRecord>('blobs', { id, blob: file.blob })
+        await idb.put<BlobRecord>('blobs', { id, blob: file.blob, studentId })
         written.push(id)
         if (file.thumb) {
-          await idb.put<BlobRecord>('blobs', { id: id + ':t', blob: file.thumb })
+          await idb.put<BlobRecord>('blobs', { id: id + ':t', blob: file.thumb, studentId })
           written.push(id + ':t')
         }
         const record: Media = {
