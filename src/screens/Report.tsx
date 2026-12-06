@@ -1,6 +1,6 @@
 import { teachersOf } from '../lib/access'
 import { downloadBlob } from '../lib/media'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useStore } from '../store'
 import { Header } from '../components/ui'
 import { fmtDate } from '../lib/dates'
@@ -14,9 +14,10 @@ const monthOf = (iso: string) => {
 const monthLabel = (key: string) => new Date(key + '-01T12:00:00').toLocaleDateString('tr-TR', { month: 'long', year: 'numeric' })
 
 export function ReportScreen() {
-  const { me, students, sessions, userById } = useStore()
+  const { me, students, sessions, userById, loadStudentHistory } = useStore()
   const mine = students.filter(s => !s.archived && (me?.role === 'admin' || me?.role === 'counselor' || (me?.role === 'teacher' && teachersOf(s).includes(me.id)) || (me?.role === 'parent' && s.parentId === me.id)))
   const [studentId, setStudentId] = useState(mine[0]?.id ?? '')
+  useEffect(() => { if (studentId) void loadStudentHistory(studentId) }, [studentId, loadStudentHistory])
   const student = mine.find(s => s.id === studentId)
   const all = sessions.filter(s => s.studentId === studentId && !s.archived)
   const months = [...new Set([monthOf(new Date().toISOString()), ...all.map(s => monthOf(s.createdAt))])].sort().reverse()

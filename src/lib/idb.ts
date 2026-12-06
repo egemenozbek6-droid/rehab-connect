@@ -46,10 +46,13 @@ function fromDb(cfg: Cfg, row: Row): Row {
 }
 
 // Supabase tek istekte en fazla 1000 satır döner; sayfa sayfa çekeriz.
-async function fetchAll(table: string): Promise<Row[]> {
+type Filter = { col: string; since: string } | { col: string; eq: string }
+async function fetchAll(table: string, filter?: Filter): Promise<Row[]> {
   const all: Row[] = []
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await supabase.from(table).select('*').range(from, from + 999)
+    const base = supabase.from(table).select('*')
+    const filtered = !filter ? base : 'since' in filter ? base.gte(filter.col, filter.since) : base.eq(filter.col, filter.eq)
+    const { data, error } = await filtered.range(from, from + 999)
     if (error) fail(error)
     all.push(...((data ?? []) as Row[]))
     if (!data || data.length < 1000) return all
@@ -79,7 +82,7 @@ async function putStudent(s: Row & { id: string; teacherId: string; teacherIds?:
 }
 
 export const idb = {
-  async getAll<T>(store: StoreName): Promise<T[]> {
+  async getAll<T>(store: StoreName, opts?: { since?: string }): Promise<T[]> {
     if (store === 'blobs') return []
     if (store === 'users') {
       const rows = await fetchAll('profiles')
@@ -105,13 +108,55 @@ export const idb = {
       const { data, error } = await supabase.from(cfg.table).select('*').order('at', { ascending: false }).limit(300)
       if (error) fail(error)
       raw = (data ?? []) as Row[]
-    } else raw = await fetchAll(cfg.table)
+    } else {
+      // Büyük tablolarda (yönetici/rehber) yalnızca son günler yüklenir; eskiler öğrenci açılınca gelir.
+      const windowed = opts?.since && (store === 'sessions' || store === 'messages' || store === 'media' || store === 'appointments')
+      const filter: Filter | undefined = windowed ? (store === 'appointments' ? { col: 'appt_date', since: opts.since!.slice(0, 10) } : { col: 'created_at', since: opts.since! }) : undefined
+      raw = await fetchAll(cfg.table, filter)
+    }
     const rows = raw.map(r => fromDb(cfg, r))
     rows.forEach(r => {
       knownSet(store).add(r.id as string)
       if (store === 'media') mediaStudent.set(r.id as string, r.studentId as string)
     })
     return rows as T[]
+  },
+
+  /** Bir öğrencinin tüm geçmiş kayıtları (yönetici/rehber için, öğrenci açılınca). */
+  async getByStudent<T>(store: StoreName, studentId: string): Promise<T[]> {
+    const cfg = CFG[store]
+    if (!cfg) return []
+    const rows = (await fetchAll(cfg.table, { col: 'student_id', eq: studentId })).map(r => fromDb(cfg, r))
+    rows.forEach(r => {
+      knownSet(store).add(r.id as string)
+      if (store === 'media') mediaStudent.set(r.id as string, r.studentId as string)
+    })
+    return rows as T[]
+  },
+
+  /** Tek çağrıda tüm tabloların değişenleri (sunucuda changes_since fonksiyonu kuruluysa; yoksa null). */
+  async changesSince(cursors: Record<string, string>): Promise<Partial<Record<StoreName, { rows: unknown[]; cursor: string; more: boolean }>> | null> {
+    const tableOf: Partial<Record<StoreName, string>> = { sessions: 'sessions', messages: 'messages', media: 'media', guidance: 'guidance_notes', appointments: 'appointments', announcements: 'announcements', audit: 'audit_log' }
+    const since: Record<string, string> = {}
+    for (const [store, table] of Object.entries(tableOf)) if (cursors[store]) since[table!] = cursors[store]
+    const { data, error } = await supabase.rpc('changes_since', { since })
+    if (error) {
+      if (/changes_since|schema cache|does not exist/i.test(error.message)) return null
+      fail(error)
+    }
+    const out: Partial<Record<StoreName, { rows: unknown[]; cursor: string; more: boolean }>> = {}
+    for (const [store, table] of Object.entries(tableOf) as [StoreName, string][]) {
+      const part = (data as Record<string, { rows: Row[]; cursor: string; more: boolean }>)[table]
+      const cfg = CFG[store]
+      if (!part || !cfg) continue
+      const rows = part.rows.map(r => fromDb(cfg, r))
+      rows.forEach(r => {
+        knownSet(store).add(r.id as string)
+        if (store === 'media') mediaStudent.set(r.id as string, r.studentId as string)
+      })
+      out[store] = { rows, cursor: part.cursor, more: part.more }
+    }
+    return out
   },
 
   /** Verilen zamandan sonra değişen satırlar (updated_at; günlükte at). Hafif yenileme için. */

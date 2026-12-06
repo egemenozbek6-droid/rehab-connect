@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useStore } from '../store'
 import { Empty, Header, Segmented } from '../components/ui'
 import { SessionCard } from '../components/SessionCard'
@@ -8,9 +8,10 @@ import { GuidanceList } from './Guidance'
 
 /** Öğretmen → öğrenci → seans arşivi (yönetici ve rehber için). */
 export function ArchiveScreen() {
-  const { me, users, students, sessions, media, userById } = useStore()
+  const { me, users, students, sessions, media, userById, loadStudentHistory } = useStore()
   const [teacherId, setTeacherId] = useState<string | null>(null)
   const [studentId, setStudentId] = useState<string | null>(null)
+  useEffect(() => { if (studentId) void loadStudentHistory(studentId) }, [studentId, loadStudentHistory])
   const [branch, setBranch] = useState('all')
   const [q, setQ] = useState('')
   const [branchTitle, setBranchTitle] = useState('all')

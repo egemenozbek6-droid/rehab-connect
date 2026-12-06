@@ -161,7 +161,8 @@ const previewOf = (m: Message) => {
 }
 
 function ThreadView({ studentId, initialChannel = 'parent', onBack }: { studentId: string; initialChannel?: 'parent' | 'staff'; onBack?: () => void }) {
-  const { me, students, messages, media, sessions, userById, sendMessage, markThreadRead, setArchived, unreadCount } = useStore()
+  const { me, students, messages, media, sessions, userById, sendMessage, markThreadRead, setArchived, unreadCount, loadStudentHistory } = useStore()
+  useEffect(() => { void loadStudentHistory(studentId) }, [studentId, loadStudentHistory])
   const toast = useToast()
   const student = students.find(s => s.id === studentId) as Student | undefined
   const [text, setText] = useState('')

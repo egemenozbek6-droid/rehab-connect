@@ -35,6 +35,7 @@ type Store = {
   announcements: Announcement[]
   audit: AuditEntry[]
   lastLogins: Record<string, string> | null
+  loadStudentHistory: (studentId: string) => Promise<void>
   userById: (id: string) => User | undefined
   studentById: (id: string) => Student | undefined
   monthlyCount: (studentId: string, teacherId?: string) => number
@@ -84,6 +85,8 @@ function mergeById<T extends { id: string }>(list: T[], changed: T[]): T[] {
   return [...map.values()]
 }
 
+const HISTORY_DAYS = 90 // yönetici/rehber girişte yalnızca bu kadar gün geriye yükler
+
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false)
   const [meId, setMeId] = useState<string | null>(null)
@@ -98,6 +101,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // Hafif yenileme: her tablo için son görülen değişiklik zamanı
   const cursors = useRef<Record<string, string>>({})
   const deltaOff = useRef(false)
+  const rpcOff = useRef(false)
+  const historyLoaded = useRef(new Set<string>())
   const refreshing = useRef(false)
   const [guidanceAll, setGuidanceAll] = useState<GuidanceNote[]>([])
   const [appointmentsAll, setAppointmentsAll] = useState<Appointment[]>([])
@@ -110,16 +115,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   latest.current = { me, users, students, sessions, messages }
 
   const loadAll = useCallback(async () => {
-    const [u, st, se, ms, md, an, au, gd, ap, pf, asx] = await Promise.all([
-      idb.getAll<User>('users'),
+    const u = await idb.getAll<User>('users')
+    const session = await supabase.auth.getSession()
+    const myRole = u.find(x => x.id === session.data.session?.user.id)?.role
+    const opts = myRole === 'admin' || myRole === 'counselor' ? { since: new Date(Date.now() - HISTORY_DAYS * 86_400_000).toISOString() } : undefined
+    historyLoaded.current.clear()
+    const [st, se, ms, md, an, au, gd, ap, pf, asx] = await Promise.all([
       idb.getAll<Student>('students'),
-      idb.getAll<Session>('sessions'),
-      idb.getAll<Message>('messages'),
-      idb.getAll<Media>('media'),
+      idb.getAll<Session>('sessions', opts),
+      idb.getAll<Message>('messages', opts),
+      idb.getAll<Media>('media', opts),
       idb.getAll<Announcement>('announcements'),
       idb.getAll<AuditEntry>('audit'),
       idb.getAll<GuidanceNote>('guidance'),
-      idb.getAll<Appointment>('appointments'),
+      idb.getAll<Appointment>('appointments', opts),
       idb.getAll<StudentForm>('profiles'),
       idb.getAll<StudentForm>('assessments'),
     ])
@@ -148,6 +157,30 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     try {
       if (deltaOff.current) { await loadAll(); return }
       const c = cursors.current
+      if (!rpcOff.current) {
+        // Tercih edilen yol: tek istek (sunucuda changes_since kuruluysa)
+        for (let round = 0; round < 5; round++) {
+          const r = await idb.changesSince(c)
+          if (!r) { rpcOff.current = true; break }
+          const se = (r.sessions?.rows ?? []) as Session[]
+          const ms = (r.messages?.rows ?? []) as Message[]
+          const md = (r.media?.rows ?? []) as Media[]
+          const an = (r.announcements?.rows ?? []) as Announcement[]
+          const gd = (r.guidance?.rows ?? []) as GuidanceNote[]
+          const ap = (r.appointments?.rows ?? []) as Appointment[]
+          const au = (r.audit?.rows ?? []) as AuditEntry[]
+          if (se.length) setSessions(l => mergeById(l, se).sort(byDateDesc))
+          if (ms.length) setMessages(l => mergeById(l, ms).sort(byDateAsc))
+          if (md.length) setMedia(l => mergeById(l, md).sort(byDateDesc))
+          if (an.length) setAnnouncements(l => mergeById(l, an).sort(byDateDesc))
+          if (gd.length) setGuidanceAll(l => mergeById(l, gd).sort(byDateDesc))
+          if (ap.length) setAppointmentsAll(l => mergeById(l, ap))
+          if (au.length) setAudit(l => mergeById(l, au).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 300))
+          for (const [store, part] of Object.entries(r)) if (part) c[store] = part.cursor
+          if (!Object.values(r).some(part => part?.more)) return
+        }
+        if (!rpcOff.current) return
+      }
       const isAdmin = latest.current.me?.role === 'admin'
       const [se, ms, md, an, gd, ap, au] = await Promise.all([
         idb.getChanged<Session>('sessions', c.sessions),
@@ -174,6 +207,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       refreshing.current = false
     }
   }, [loadAll])
+
+  // Yönetici/rehber bir öğrenciyi açınca o öğrencinin 90 günden eski kayıtlarını da getirir.
+  const loadStudentHistory = useCallback(async (studentId: string) => {
+    const role = latest.current.me?.role
+    if ((role !== 'admin' && role !== 'counselor') || historyLoaded.current.has(studentId)) return
+    historyLoaded.current.add(studentId)
+    try {
+      const [se, ms, md, ap] = await Promise.all([
+        idb.getByStudent<Session>('sessions', studentId),
+        idb.getByStudent<Message>('messages', studentId),
+        idb.getByStudent<Media>('media', studentId),
+        idb.getByStudent<Appointment>('appointments', studentId),
+      ])
+      setSessions(l => mergeById(l, se).sort(byDateDesc))
+      setMessages(l => mergeById(l, ms).sort(byDateAsc))
+      setMedia(l => mergeById(l, md).sort(byDateDesc))
+      setAppointmentsAll(l => mergeById(l, ap))
+    } catch {
+      historyLoaded.current.delete(studentId)
+    }
+  }, [])
 
   // Seyrek yenileme (5 dk): küçük ve nadir değişen tablolar
   const refreshSlow = useCallback(async () => {
@@ -353,6 +407,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     announcements,
     audit: me?.role === 'admin' ? audit : [],
     lastLogins: me?.role === 'admin' ? lastLogins : null,
+    loadStudentHistory,
     guidance: visibleGuidance,
     appointments: visibleAppointments,
     profiles: visibleProfiles,
