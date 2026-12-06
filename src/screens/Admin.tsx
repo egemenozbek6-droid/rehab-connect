@@ -1,3 +1,4 @@
+import { isPhoneAccount, loginName } from '../lib/phoneLogin'
 import { useEffect, useMemo, useState } from 'react'
 import { useStore } from '../store'
 import { Lightbox, MediaThumb } from '../components/MediaViews'
@@ -346,7 +347,7 @@ function UserRow({ user, subtitle, onEdit, onArchive }: { user: User; subtitle: 
         <div className="student-row-main">
           <div className="card-title">{user.name}</div>
           <div className="card-sub">{subtitle}</div>
-          <div className="card-sub">{user.email}{user.phone ? ` · ${user.phone}` : ''}{user.archived ? ' · arşivli' : ''}</div>
+          <div className="card-sub">{loginName(user.email)}{user.phone && !isPhoneAccount(user.email) ? ` · ${user.phone}` : ''}{user.archived ? ' · arşivli' : ''}</div>
         </div>
       </div>
       <div className="btn-row" style={{ marginTop: 10 }}>
@@ -389,7 +390,7 @@ function PasswordSheet({ user, onClose }: { user: User; onClose: () => void }) {
       ) : (
         <>
           <div className="card" style={{ textAlign: 'center' }}>
-            <div className="card-sub">{user.email}</div>
+            <div className="card-sub">{loginName(user.email)}</div>
             <div className="card-title" style={{ fontSize: 24, letterSpacing: 2 }}>{pw}</div>
           </div>
           <p className="card-sub" style={{ margin: '8px 0 12px' }}>Şifre ayarlandı. Bu ekran kapandıktan sonra şifre bir daha görüntülenemez.</p>

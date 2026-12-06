@@ -1,3 +1,4 @@
+import { isPhoneAccount, loginName } from '../lib/phoneLogin'
 import { useState } from 'react'
 import { useStore } from '../store'
 import { Avatar, Header, roleName } from '../components/ui'
@@ -32,7 +33,7 @@ export function ProfileScreen() {
 
         <div className="card">
           <div className="list-item"><span>🏢 Kurum</span><span className="muted-right">Üçel Özel Eğitim ve Rehabilitasyon Merkezi</span></div>
-          <div className="list-item"><span>📧 E-posta</span><span className="muted-right">{me.email}</span></div>
+          <div className="list-item"><span>{isPhoneAccount(me.email) ? '📱 Giriş adı (telefon)' : '📧 E-posta'}</span><span className="muted-right">{loginName(me.email)}</span></div>
           {me.phone && <div className="list-item"><span>📞 Telefon</span><span className="muted-right">{me.phone}</span></div>}
           <div className="list-item"><span>🔑 Rol</span><span className="muted-right">{roleName(me.role)}</span></div>
         </div>

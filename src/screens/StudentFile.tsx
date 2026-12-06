@@ -1,3 +1,4 @@
+import { isPhoneAccount } from '../lib/phoneLogin'
 import { useState } from 'react'
 import { useStore } from '../store'
 import { useToast } from '../lib/toastContext'
@@ -104,7 +105,7 @@ export function StudentFileScreen({ initialStudentId }: { initialStudentId: stri
         <div className="content">
           <div className="card">
             <div className="card-sub">{kindLabel(student)} · {student.age} yaş</div>
-            <div className="card-sub">Veli: {parent?.name ?? '—'}{parent?.phone ? ` · ${parent.phone}` : ''}{parent?.email ? ` · ${parent.email}` : ''}</div>
+            <div className="card-sub">Veli: {parent?.name ?? '—'}{parent?.phone ? ` · ${parent.phone}` : ''}{parent?.email && !isPhoneAccount(parent.email) ? ` · ${parent.email}` : ''}</div>
             <div className="card-sub">Öğretmenler: {teachersOf(student).map(t => userById(t)?.name).filter(Boolean).join(', ') || '—'}</div>
           </div>
           {canEdit && <Segmented value={view} onChange={setView} options={[{ value: 'info', label: 'Genel bilgi' }, { value: 'assess', label: '🔒 Ön değerlendirme' }]} />}

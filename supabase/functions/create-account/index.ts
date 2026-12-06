@@ -39,8 +39,14 @@ Deno.serve(async req => {
   const action = String(body.action ?? '')
   const clean = (v: unknown) => String(v ?? '').trim()
 
-  const audit = (detail: string, actionName: string) =>
-    admin.from('audit_log').insert({ actor_id: auth.user.id, actor_name: caller.name, actor_role: caller.role, category: 'yonetim', action: actionName, detail })
+  // Denetim kaydı: id ve at açıkça verilir; hata olursa sessizce yutulmaz (Supabase → Edge Functions → Logs'ta görünür).
+  const audit = async (detail: string, actionName: string) => {
+    const { error } = await admin.from('audit_log').insert({
+      id: `log-${crypto.randomUUID()}`, at: new Date().toISOString(),
+      actor_id: auth.user.id, actor_name: caller.name, actor_role: caller.role, category: 'yonetim', action: actionName, detail,
+    })
+    if (error) console.error('audit_log yazılamadı:', error.message)
+  }
 
   // Öğrenci + öğretmen atamaları (veli zaten var)
   async function addStudent(parentId: string, s: Record<string, any>) {
@@ -56,7 +62,7 @@ Deno.serve(async req => {
     if (error) throw new Error(error.message)
     if (teacherIds.length) {
       const { error: linkErr } = await admin.from('student_teachers').insert(teacherIds.map((t, i) => ({ student_id: student.id, teacher_id: t, is_primary: i === 0 })))
-      if (linkErr) throw new Error(linkErr.message)
+      if (linkErr) { await admin.from('students').delete().eq('id', student.id); throw new Error(linkErr.message) }
     }
     return { id: student.id as string, name }
   }
@@ -77,7 +83,8 @@ Deno.serve(async req => {
       const name = clean(body.name)
       const phone = clean(body.phone)
       const email = clean(body.email).toLowerCase()
-      if (!name) return fail('Veli adını yazın.')
+      if (!name || name.length > 120) return fail('Veli adını yazın.')
+      if (email && !/^\S+@\S+\.\S+$/.test(email)) return fail('Geçerli bir e-posta yazın ya da boş bırakıp telefon girin.')
       if (!email && phone.replace(/\D/g, '').length < 10) return fail('Telefon numarası (en az 10 hane) ya da e-posta yazın.')
       const loginEmail = email || phoneToEmail(phone)
       const password = clean(body.password) || makePassword()
@@ -85,7 +92,7 @@ Deno.serve(async req => {
       const parentId = await createUser('parent', name, loginEmail, phone, '', password)
       let student: { id: string; name: string } | null = null
       if (body.student) {
-        try { student = await addStudent(parentId, body.student) } catch (e) { await admin.from('profiles').delete().eq('id', parentId); await admin.auth.admin.deleteUser(parentId); throw e }
+        try { student = await addStudent(parentId, body.student) } catch (e) { await admin.from('students').delete().eq('parent_id', parentId); await admin.from('profiles').delete().eq('id', parentId); await admin.auth.admin.deleteUser(parentId); throw e }
       }
       await audit(`${name}${student ? ` · ${student.name}` : ''}`, 'Yeni veli kaydı açıldı')
       return json({ ok: true, parentId, studentId: student?.id ?? null, username: email || phone.replace(/\D/g, '').slice(-10), password })

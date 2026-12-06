@@ -401,7 +401,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const store: Store = {
     ready,
     me,
-    users: me?.role === 'admin' ? users : [],
+    users: me?.role === 'admin' || me?.role === 'counselor' ? users : [],
     students: visibleStudents,
     sessions: visibleSessions,
     messages: visibleMessages,
