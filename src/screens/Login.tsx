@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useStore } from '../store'
 import { DEMO_ACCOUNTS } from '../lib/seed'
+import { InstallHelp } from './ProfileExtras'
 import { APP_NAME, APP_SHORT, APP_TAGLINE, SHOW_DEMO } from '../lib/brand'
 
 export function LoginScreen() {
@@ -48,6 +49,9 @@ export function LoginScreen() {
           ))}
         </div>
       </div>}
+
+      <p className="card-sub" style={{ textAlign: 'center', marginTop: 14 }}>Şifrenizi unuttuysanız kurumumuza başvurun, yeni şifrenizi iletelim.</p>
+      <InstallHelp compact />
     </div>
   )
 }

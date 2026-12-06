@@ -60,6 +60,8 @@ type Store = {
   assessments: StudentForm[]
   saveProfile: (studentId: string, fields: Record<string, string>) => Promise<void>
   saveAssessment: (studentId: string, fields: Record<string, string>) => Promise<void>
+  changePassword: (current: string, next: string) => Promise<void>
+  adminSetPassword: (userId: string, password: string) => Promise<void>
   resetDemo: () => Promise<void>
 }
 
@@ -558,8 +560,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!/^\S+@\S+\.\S+$/.test(email)) throw new Error('Geçerli bir e-posta girin.')
       if (users.some(u => u.email.toLowerCase() === email && u.id !== input.id)) throw new Error('Bu e-posta başka bir hesapta kullanılıyor.')
       const existing = input.id ? users.find(u => u.id === input.id) : undefined
-      if (!existing && (input.password ?? '').length < 6) throw new Error('Şifre en az 6 karakter olmalı.')
-      if (input.password && input.password.length < 6) throw new Error('Şifre en az 6 karakter olmalı.')
       const roleNameTr = { teacher: 'öğretmen', parent: 'veli', counselor: 'rehber' }[input.role]
       const record: User = {
         id: existing?.id ?? uid('u'),
@@ -568,12 +568,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         email,
         phone: input.phone?.trim() || undefined,
         title: input.role === 'teacher' || input.role === 'counselor' ? input.title?.trim() || undefined : undefined,
-        passwordHash: input.password ? await hashPassword(input.password) : (existing as User).passwordHash,
+        passwordHash: existing?.passwordHash ?? '',
         archived: existing?.archived,
       }
       await idb.put('users', record)
       setUsers(list => (existing ? list.map(u => (u.id === record.id ? record : u)) : [...list, record]))
-      await log('yonetim', existing ? 'Kullanıcı güncellendi' : 'Kullanıcı eklendi', `${record.name} (${roleNameTr})${input.password ? ' · şifre değiştirildi' : ''}`)
+      await log('yonetim', existing ? 'Kullanıcı güncellendi' : 'Kullanıcı eklendi', `${record.name} (${roleNameTr})`)
     },
 
     saveStudent: async input => {
@@ -691,6 +691,32 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setStudents(list => [...list, ...newStudents])
       await log('yonetim', 'Toplu yükleme', `${result.students} öğrenci, ${result.parents} yeni veli, ${result.skipped} atlandı, ${result.errors.length} hata`)
       return result
+    },
+
+    changePassword: async (current, next) => {
+      const user = requireMe()
+      if (next.length < 6) throw new Error('Yeni şifre en az 6 karakter olmalı.')
+      if (next === current) throw new Error('Yeni şifre eskisiyle aynı olamaz.')
+      const { error: verify } = await supabase.auth.signInWithPassword({ email: user.email, password: current })
+      if (verify) throw new Error('Mevcut şifre hatalı.')
+      const { error } = await supabase.auth.updateUser({ password: next })
+      if (error) throw new Error(`Şifre değiştirilemedi: ${error.message}`)
+      await log('giris', 'Şifre değiştirildi', user.email)
+    },
+
+    // Başka birinin şifresini değiştirmek sunucu yetkisi ister: supabase/admin_set_password.sql ile kurulan fonksiyon (yalnızca yönetici çağırabilir).
+    adminSetPassword: async (userId, password) => {
+      const user = requireMe()
+      if (user.role !== 'admin') throw new Error('Şifre sıfırlama için yönetici yetkisi gerekir.')
+      if (password.length < 6) throw new Error('Şifre en az 6 karakter olmalı.')
+      const target = users.find(u => u.id === userId)
+      if (!target) throw new Error('Kullanıcı bulunamadı.')
+      const { error } = await supabase.rpc('admin_set_password', { target: userId, new_password: password })
+      if (error) {
+        if (/could not find the function|does not exist|schema cache/i.test(error.message)) throw new Error("Şifre sıfırlama henüz kurulmamış. 'supabase/admin_set_password.sql' dosyasını Supabase → SQL Editor'de bir kez çalıştırın.")
+        throw new Error(error.message)
+      }
+      await log('yonetim', 'Şifre sıfırlandı', `${target.name} (${target.email})`)
     },
 
     resetDemo: async () => {

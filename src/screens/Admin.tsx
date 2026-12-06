@@ -338,6 +338,7 @@ export function AdminManage() {
 }
 
 function UserRow({ user, subtitle, onEdit, onArchive }: { user: User; subtitle: string; onEdit: () => void; onArchive: () => void }) {
+  const [pwOpen, setPwOpen] = useState(false)
   return (
     <div className={'card' + (user.archived ? ' is-archived' : '')}>
       <div className="student-row">
@@ -350,9 +351,55 @@ function UserRow({ user, subtitle, onEdit, onArchive }: { user: User; subtitle: 
       </div>
       <div className="btn-row" style={{ marginTop: 10 }}>
         <button className="btn btn-outline btn-sm" onClick={onEdit}>Düzenle</button>
+        <button className="btn btn-outline btn-sm" onClick={() => setPwOpen(true)}>🔑 Şifre</button>
         <button className="btn btn-outline btn-sm" onClick={onArchive}>{user.archived ? 'Geri al' : 'Arşivle'}</button>
       </div>
+      {pwOpen && <PasswordSheet user={user} onClose={() => setPwOpen(false)} />}
     </div>
+  )
+}
+
+const makePassword = () => {
+  const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789'
+  return Array.from(crypto.getRandomValues(new Uint8Array(8)), b => alphabet[b % alphabet.length]).join('')
+}
+
+/** Yönetici başka bir kullanıcının şifresini sıfırlar (şifresini unutan velinin/öğretmenin ilk başvurusu). */
+function PasswordSheet({ user, onClose }: { user: User; onClose: () => void }) {
+  const { adminSetPassword } = useStore()
+  const toast = useToast()
+  const [pw, setPw] = useState(makePassword)
+  const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState(false)
+  const run = async () => {
+    setBusy(true)
+    try { await adminSetPassword(user.id, pw); setDone(true) } catch (e) { toast(e instanceof Error ? e.message : 'Şifre ayarlanamadı.', 'error') } finally { setBusy(false) }
+  }
+  return (
+    <Sheet title={`${user.name} · şifre sıfırla`} onClose={onClose}>
+      {!done ? (
+        <>
+          <p className="card-sub" style={{ marginBottom: 10 }}>Yeni şifreyi kullanıcıya siz iletirsiniz; kullanıcı girdikten sonra Profil'den kendi şifresini değiştirebilir.</p>
+          <Field label="Yeni şifre (en az 6 karakter)"><input className="input" value={pw} onChange={e => setPw(e.target.value)} autoComplete="off" /></Field>
+          <div className="btn-row">
+            <button className="btn btn-outline btn-sm" onClick={() => setPw(makePassword())}>🎲 Başka öner</button>
+            <button className="btn btn-primary btn-sm" disabled={busy || pw.length < 6} onClick={run}>{busy ? 'Ayarlanıyor…' : 'Şifreyi ayarla'}</button>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="card" style={{ textAlign: 'center' }}>
+            <div className="card-sub">{user.email}</div>
+            <div className="card-title" style={{ fontSize: 24, letterSpacing: 2 }}>{pw}</div>
+          </div>
+          <p className="card-sub" style={{ margin: '8px 0 12px' }}>Şifre ayarlandı. Bu ekran kapandıktan sonra şifre bir daha görüntülenemez.</p>
+          <div className="btn-row">
+            <button className="btn btn-outline btn-sm" onClick={() => { void navigator.clipboard?.writeText(pw); toast('Şifre kopyalandı.') }}>Kopyala</button>
+            <button className="btn btn-primary btn-sm" onClick={onClose}>Tamam</button>
+          </div>
+        </>
+      )}
+    </Sheet>
   )
 }
 
@@ -363,7 +410,6 @@ function UserForm({ role, existing, onClose }: { role: 'teacher' | 'counselor' |
   const [email, setEmail] = useState(existing?.email ?? '')
   const [phone, setPhone] = useState(existing?.phone ?? '')
   const [title, setTitle] = useState(existing?.title ?? (role === 'counselor' ? 'Rehber Öğretmen' : ''))
-  const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -373,7 +419,7 @@ function UserForm({ role, existing, onClose }: { role: 'teacher' | 'counselor' |
     setBusy(true)
     setError('')
     try {
-      await saveUser({ id: existing?.id, role, name, email, phone, title, password: password || undefined })
+      await saveUser({ id: existing?.id, role, name, email, phone, title })
       toast(existing ? 'Kullanıcı güncellendi.' : 'Kullanıcı eklendi.')
       onClose()
     } catch (e) {
@@ -393,7 +439,6 @@ function UserForm({ role, existing, onClose }: { role: 'teacher' | 'counselor' |
           <input className="input" value={title} onChange={event => setTitle(event.target.value)} placeholder={role === 'counselor' ? 'Rehber Öğretmen / Psikolog' : 'Fizyoterapist, Dil terapisti…'} />
         </Field>
       )}
-      <Field label={existing ? 'Yeni şifre (boşsa değişmez)' : 'Şifre (en az 6 karakter)'}><input className="input" type="text" value={password} onChange={event => setPassword(event.target.value)} autoComplete="off" /></Field>
       {error && <p className="form-warning" role="alert">{error}</p>}
       <button className="btn btn-primary" disabled={busy} onClick={submit}>{busy ? 'Kaydediliyor…' : 'Kaydet'}</button>
     </Sheet>

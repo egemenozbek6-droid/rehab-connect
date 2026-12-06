@@ -253,3 +253,10 @@ textarea.input { resize: vertical; font-family: inherit; }
 /* Dokunma/basma efekti yok: kartlar ve butonlar basınca yerinde sabit kalır */
 *{-webkit-tap-highlight-color:transparent}
 .card,.btn,.row-card,.quick button{transform:none!important}
+
+/* ===== Yazı boyutu (Profil → Yazı boyutu). Başlık ve alt menü sabit kalır, içerik büyür. ===== */
+html[data-text='large'] .content, html[data-text='large'] .thread, html[data-text='large'] .composer, html[data-text='large'] .sheet-body { zoom: 1.15; }
+html[data-text='xl'] .content, html[data-text='xl'] .thread, html[data-text='xl'] .composer, html[data-text='xl'] .sheet-body { zoom: 1.32; }
+.install-steps { margin: 8px 0 0 18px; font-size: 14px; line-height: 1.6; text-align: left; }
+.install-help summary { cursor: pointer; font-weight: 600; color: #475569; }
+.install-help .install-steps { color: #475569; }

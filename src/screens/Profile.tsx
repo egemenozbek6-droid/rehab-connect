@@ -4,6 +4,7 @@ import { Avatar, Header, roleName } from '../components/ui'
 import { useToast } from '../lib/toastContext'
 import { SHOW_DEMO } from '../lib/brand'
 import { clearStressData, loadStressData } from '../lib/stress'
+import { InstallHelp, PasswordCard, TextSizeCard } from './ProfileExtras'
 
 export function ProfileScreen() {
   const { me, students, logout, resetDemo } = useStore()
@@ -35,6 +36,10 @@ export function ProfileScreen() {
           {me.phone && <div className="list-item"><span>📞 Telefon</span><span className="muted-right">{me.phone}</span></div>}
           <div className="list-item"><span>🔑 Rol</span><span className="muted-right">{roleName(me.role)}</span></div>
         </div>
+
+        <PasswordCard />
+        <TextSizeCard />
+        <InstallHelp />
 
         {me.role === 'admin' && (
           <div className="card">
