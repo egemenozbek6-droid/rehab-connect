@@ -16,6 +16,11 @@ export function ArchiveScreen() {
   const [q, setQ] = useState('')
   const [branchTitle, setBranchTitle] = useState('all')
   const [kindFilter, setKindFilter] = useState<'all' | 'official' | 'private'>('all')
+  const [tab, setTab] = useState<'students' | 'teachers'>('students')
+  const [teacherFilter, setTeacherFilter] = useState('all')
+  const [onlyNoSession, setOnlyNoSession] = useState(false)
+  const [shown, setShown] = useState(50)
+  useEffect(() => setShown(50), [q, kindFilter, teacherFilter, branchTitle, onlyNoSession])
   if (!me) return null
 
   const norm = (t: string) => t.toLocaleLowerCase('tr-TR')
@@ -86,33 +91,85 @@ export function ArchiveScreen() {
   const ids = new Set(active.flatMap(teachersOf))
   if (me.role === 'admin') users.filter(u => u.role === 'teacher' && !u.archived).forEach(u => ids.add(u.id))
   const titles = [...new Set([...ids].map(id => userById(id)?.title).filter((t): t is string => !!t))].sort((a, b) => a.localeCompare(b, 'tr'))
-  const monthCount = new Map<string, number>()
-  for (const x of sessions) if (!x.archived && monthKeyOf(x.createdAt) === currentMonthKey()) monthCount.set(x.teacherId, (monthCount.get(x.teacherId) ?? 0) + 1)
-  const teachers = [...ids].filter(id => branchTitle === 'all' || userById(id)?.title === branchTitle).filter(id => norm(`${tName(id)} ${userById(id)?.title ?? ''}`).includes(norm(q.trim()))).sort((a, b) => tName(a).localeCompare(tName(b), 'tr'))
+
+  // 500 öğrencide her satır için tüm seansları taramamak için tek geçişte özet çıkarılır.
+  const month = currentMonthKey()
+  const teacherMonth = new Map<string, number>()
+  const studentMonth = new Map<string, number>()
+  const lastSession = new Map<string, string>()
+  for (const x of sessions) {
+    if (x.archived) continue
+    if (monthKeyOf(x.createdAt) === month) {
+      teacherMonth.set(x.teacherId, (teacherMonth.get(x.teacherId) ?? 0) + 1)
+      studentMonth.set(x.studentId, (studentMonth.get(x.studentId) ?? 0) + 1)
+    }
+    const prev = lastSession.get(x.studentId)
+    if (!prev || x.createdAt > prev) lastSession.set(x.studentId, x.createdAt)
+  }
+  const query = norm(q.trim())
+  const titleMatch = (tid: string) => branchTitle === 'all' || userById(tid)?.title === branchTitle
+  const sortedTeachers = [...ids].sort((a, b) => tName(a).localeCompare(tName(b), 'tr'))
+  const teachers = sortedTeachers.filter(titleMatch).filter(id => norm(`${tName(id)} ${userById(id)?.title ?? ''}`).includes(query))
+  const noSessionCount = active.filter(s => !studentMonth.get(s.id)).length
+  const studentList = active
+    .filter(s => kindFilter === 'all' || (s.kind === 'private' ? 'private' : 'official') === kindFilter)
+    .filter(s => (teacherFilter === 'all' ? branchTitle === 'all' || teachersOf(s).some(titleMatch) : teachersOf(s).includes(teacherFilter)))
+    .filter(s => !onlyNoSession || !studentMonth.get(s.id))
+    .filter(s => !query || norm(`${s.name} ${tName(s.parentId)} ${teachersOf(s).map(tName).join(' ')}`).includes(query))
+    .sort((a, b) => a.name.localeCompare(b.name, 'tr'))
+  const openStudent = (id: string) => { setStudentId(id); setBranch('all') }
+
   return (
     <>
-      <Header title="Öğretmenler" role={me.role} />
+      <Header title={tab === 'students' ? 'Öğrenciler' : 'Öğretmenler'} role={me.role} />
       <div className="content">
-        <input className="input" placeholder="Öğrenci, veli, öğretmen veya branş ara…" value={q} onChange={e => setQ(e.target.value)} />
+        <Segmented value={tab} onChange={setTab} options={[{ value: 'students', label: `🧒 Öğrenciler (${active.length})` }, { value: 'teachers', label: `👩‍🏫 Öğretmenler (${ids.size})` }]} />
+        <input className="input" placeholder={tab === 'students' ? 'Öğrenci, veli veya öğretmen ara…' : 'Öğretmen veya branş ara…'} value={q} onChange={e => setQ(e.target.value)} />
         {titles.length > 1 && (
           <div className="chips" style={{ justifyContent: 'flex-start' }}>
             <button className={'chip' + (branchTitle === 'all' ? ' active' : '')} onClick={() => setBranchTitle('all')}>Tüm branşlar</button>
             {titles.map(t => <button key={t} className={'chip' + (branchTitle === t ? ' active' : '')} onClick={() => setBranchTitle(t)}>{t}</button>)}
           </div>
         )}
-        {q.trim().length >= 2 && active.filter(s => norm(`${s.name} ${tName(s.parentId)}`).includes(norm(q.trim()))).slice(0, 8).map(s => (
-          <div key={s.id} className="card row-card" role="button" tabIndex={0} onClick={() => { setStudentId(s.id); setBranch('all') }} onKeyDown={e => e.key === 'Enter' && (setStudentId(s.id), setBranch('all'))}>
-            <div className="card-title">🧒 {s.name}</div>
-            <div className="card-sub">{kindLabel(s)} · Veli: {tName(s.parentId)} · {teachersOf(s).map(tName).join(', ')}</div>
-          </div>
-        ))}
-        {teachers.length === 0 && <Empty icon="🗂️" title="Öğretmen bulunamadı" hint="Aramayı değiştirin." />}
-        {teachers.map(id => (
-          <div key={id} className="card row-card" role="button" tabIndex={0} onClick={() => { setTeacherId(id); setQ('') }} onKeyDown={e => e.key === 'Enter' && (setTeacherId(id), setQ(''))}>
-            <div className="card-title">{tName(id)}</div>
-            <div className="card-sub">{userById(id)?.title ?? 'Öğretmen'} · {active.filter(s => teachersOf(s).includes(id)).length} öğrenci · bu ay {monthCount.get(id) ?? 0} seans</div>
-          </div>
-        ))}
+
+        {tab === 'students' && (
+          <>
+            <Segmented value={kindFilter} onChange={setKindFilter} options={[{ value: 'all', label: 'Hepsi' }, { value: 'official', label: 'Resmi' }, { value: 'private', label: 'Özel' }]} />
+            <select className="input" aria-label="Öğretmene göre" value={teacherFilter} onChange={e => setTeacherFilter(e.target.value)}>
+              <option value="all">Tüm öğretmenler</option>
+              {sortedTeachers.filter(titleMatch).map(id => <option key={id} value={id}>{tName(id)}</option>)}
+            </select>
+            <div className="chips" style={{ justifyContent: 'flex-start' }}>
+              <button className={'chip' + (onlyNoSession ? ' active' : '')} onClick={() => setOnlyNoSession(v => !v)}>⚠️ Bu ay seansı yok ({noSessionCount})</button>
+            </div>
+            <div className="card-sub" style={{ marginBottom: 8 }}>{studentList.length} öğrenci</div>
+            {studentList.length === 0 && <Empty icon="🧒" title="Öğrenci bulunamadı" hint="Aramayı ya da filtreleri değiştirin." />}
+            {studentList.slice(0, shown).map(s => {
+              const last = lastSession.get(s.id)
+              const count = studentMonth.get(s.id)
+              return (
+                <div key={s.id} className="card row-card" role="button" tabIndex={0} onClick={() => openStudent(s.id)} onKeyDown={e => e.key === 'Enter' && openStudent(s.id)}>
+                  <div className="card-title">{s.name} <span className={'badge ' + (s.kind === 'private' ? 'badge-green' : 'badge-blue')}>{s.kind === 'private' ? 'Özel' : 'Resmi'}</span></div>
+                  <div className="card-sub">Veli: {tName(s.parentId)} · {teachersOf(s).map(id => `${tName(id)}${userById(id)?.title ? ` (${userById(id)?.title})` : ''}`).join(', ') || 'öğretmen atanmamış'}</div>
+                  <div className="card-sub">{count ? `Bu ay ${count} seans` : '⚠️ Bu ay seans yok'}{last ? ` · son seans ${fmtDate(last)}` : ''}</div>
+                </div>
+              )
+            })}
+            {studentList.length > shown && <button className="btn btn-outline" onClick={() => setShown(n => n + 50)}>Daha fazla göster ({studentList.length - shown} öğrenci daha)</button>}
+          </>
+        )}
+
+        {tab === 'teachers' && (
+          <>
+            {teachers.length === 0 && <Empty icon="👩‍🏫" title="Öğretmen bulunamadı" hint="Aramayı değiştirin." />}
+            {teachers.map(id => (
+              <div key={id} className="card row-card" role="button" tabIndex={0} onClick={() => { setTeacherId(id); setQ('') }} onKeyDown={e => e.key === 'Enter' && (setTeacherId(id), setQ(''))}>
+                <div className="card-title">{tName(id)}</div>
+                <div className="card-sub">{userById(id)?.title ?? 'Öğretmen'} · {active.filter(s => teachersOf(s).includes(id)).length} öğrenci · bu ay {teacherMonth.get(id) ?? 0} seans</div>
+              </div>
+            ))}
+          </>
+        )}
       </div>
     </>
   )

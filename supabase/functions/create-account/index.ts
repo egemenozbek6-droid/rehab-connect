@@ -47,7 +47,7 @@ Deno.serve(async req => {
   // Denetim kaydı: id ve at açıkça verilir; hata olursa sessizce yutulmaz (Supabase → Edge Functions → Logs'ta görünür).
   const audit = async (detail: string, actionName: string) => {
     const { error } = await admin.from('audit_log').insert({
-      id: `log-${crypto.randomUUID()}`, at: new Date().toISOString(),
+      id: crypto.randomUUID(), at: new Date().toISOString(),
       actor_id: auth.user.id, actor_name: caller.name, actor_role: caller.role, category: 'yonetim', action: actionName, detail,
     })
     if (error) console.error('audit_log yazılamadı:', error.message)

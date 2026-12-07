@@ -79,7 +79,7 @@ export function AdminHome({ onAudit, onGallery, onGo }: { onAudit: () => void; o
 
         <div className="quick">
           <button onClick={() => onGo('register')}><span>➕</span>Yeni kayıt</button>
-          <button onClick={() => onGo('archive')}><span>🗂️</span>Arşiv</button>
+          <button onClick={() => onGo('archive')}><span>🧒</span>Öğrenciler</button>
           <button onClick={() => onGo('messages')}><span>💬</span>Mesajlar</button>
           <button onClick={() => onGo('report')}><span>📄</span>Rapor</button>
         </div>

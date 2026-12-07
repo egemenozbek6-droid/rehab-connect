@@ -80,7 +80,7 @@ function Shell() {
         : [
             { tab: 'home', icon: '🏠', label: 'Panel' },
             { tab: 'messages', icon: '💬', label: 'Konuşmalar', badge: unreadCount() },
-            { tab: 'archive', icon: '🗂️', label: 'Arşiv' },
+            { tab: 'archive', icon: '🧒', label: 'Öğrenciler' },
             { tab: 'manage', icon: '🛠️', label: 'Yönetim' },
             { tab: 'calendar', icon: '📅', label: 'Takvim' },
             { tab: 'profile', icon: '👤', label: 'Profil' },
