@@ -6,8 +6,7 @@ import { isLimited, kindLabel, teachersOf } from '../lib/access'
 import { MONTHLY_SESSION_LIMIT, currentMonthKey, fmtDate, monthKeyOf } from '../lib/dates'
 import { GuidanceList } from './Guidance'
 
-/** Öğretmen → öğrenci → seans arşivi (yönetici ve rehber için). */
-export function ArchiveScreen() {
+export function ArchiveScreen({ onAddStudent }: { onAddStudent?: () => void }) {
   const { me, users, students, sessions, media, userById, loadStudentHistory } = useStore()
   const [teacherId, setTeacherId] = useState<string | null>(null)
   const [studentId, setStudentId] = useState<string | null>(null)
@@ -29,6 +28,7 @@ export function ArchiveScreen() {
   const student = active.find(s => s.id === studentId)
 
   if (student) {
+    const parent = userById(student.parentId)
     const list = sessions.filter(s => s.studentId === student.id && !s.archived && (branch === 'all' || s.teacherId === branch)).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     const allOfStudent = sessions.filter(s => s.studentId === student.id && !s.archived).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     const hwTotal = allOfStudent.filter(s => s.homework).length
@@ -38,7 +38,7 @@ export function ArchiveScreen() {
         <Header title={student.name} role={me.role} onBack={() => { setStudentId(null); setBranch('all') }} />
         <div className="content">
           <div className="card">
-            <div className="card-sub">{kindLabel(student)} · Veli: {tName(student.parentId)}</div>
+            <div className="card-sub">{kindLabel(student)} · Veli: {parent?.name ?? '—'}{parent?.phone ? ` (${parent.phone})` : ''}</div>
             {teachersOf(student).map(id => {
               const c = sessions.filter(x => x.studentId === student.id && x.teacherId === id && !x.archived && monthKeyOf(x.createdAt) === currentMonthKey()).length
               return <div key={id} className="card-sub">{userById(id)?.title ?? 'Öğretmen'} · {tName(id)}: bu ay {c}{isLimited(student) ? `/${MONTHLY_SESSION_LIMIT}` : ''} seans</div>
@@ -75,10 +75,11 @@ export function ArchiveScreen() {
           {list.map(s => {
             const others = teachersOf(s).filter(id => id !== teacherId)
             const count = sessions.filter(x => x.studentId === s.id && x.teacherId === teacherId && !x.archived).length
+            const p = userById(s.parentId)
             return (
               <div key={s.id} className="card row-card" role="button" tabIndex={0} onClick={() => { setStudentId(s.id); setBranch(teacherId) }} onKeyDown={e => e.key === 'Enter' && (setStudentId(s.id), setBranch(teacherId))}>
                 <div className="card-title">{s.name}</div>
-                <div className="card-sub">{kindLabel(s)} · {count} seans · Veli: {tName(s.parentId)}</div>
+                <div className="card-sub">{kindLabel(s)} · {count} seans · Veli: {p?.name ?? '—'}{p?.phone ? ` (${p.phone})` : ''}</div>
                 {others.length > 0 && <div className="card-sub">Diğer: {others.map(id => `${tName(id)} (${userById(id)?.title ?? 'öğretmen'})`).join(', ')}</div>}
               </div>
             )
@@ -92,7 +93,6 @@ export function ArchiveScreen() {
   if (me.role === 'admin') users.filter(u => u.role === 'teacher' && !u.archived).forEach(u => ids.add(u.id))
   const titles = [...new Set([...ids].map(id => userById(id)?.title).filter((t): t is string => !!t))].sort((a, b) => a.localeCompare(b, 'tr'))
 
-  // 500 öğrencide her satır için tüm seansları taramamak için tek geçişte özet çıkarılır.
   const month = currentMonthKey()
   const teacherMonth = new Map<string, number>()
   const studentMonth = new Map<string, number>()
@@ -115,7 +115,11 @@ export function ArchiveScreen() {
     .filter(s => kindFilter === 'all' || (s.kind === 'private' ? 'private' : 'official') === kindFilter)
     .filter(s => (teacherFilter === 'all' ? branchTitle === 'all' || teachersOf(s).some(titleMatch) : teachersOf(s).includes(teacherFilter)))
     .filter(s => !onlyNoSession || !studentMonth.get(s.id))
-    .filter(s => !query || norm(`${s.name} ${tName(s.parentId)} ${teachersOf(s).map(tName).join(' ')}`).includes(query))
+    .filter(s => {
+      if (!query) return true
+      const p = userById(s.parentId)
+      return norm(`${s.name} ${p?.name ?? ''} ${p?.phone ?? ''} ${teachersOf(s).map(tName).join(' ')}`).includes(query)
+    })
     .sort((a, b) => a.name.localeCompare(b.name, 'tr'))
   const openStudent = (id: string) => { setStudentId(id); setBranch('all') }
 
@@ -123,8 +127,13 @@ export function ArchiveScreen() {
     <>
       <Header title={tab === 'students' ? 'Öğrenciler' : 'Öğretmenler'} role={me.role} />
       <div className="content">
+        {onAddStudent && (me.role === 'admin' || me.role === 'counselor') && (
+          <button className="btn btn-primary" style={{ marginBottom: 12 }} onClick={onAddStudent}>
+            ➕ Öğrenci ekle
+          </button>
+        )}
         <Segmented value={tab} onChange={setTab} options={[{ value: 'students', label: `🧒 Öğrenciler (${active.length})` }, { value: 'teachers', label: `👩‍🏫 Öğretmenler (${ids.size})` }]} />
-        <input className="input" placeholder={tab === 'students' ? 'Öğrenci, veli veya öğretmen ara…' : 'Öğretmen veya branş ara…'} value={q} onChange={e => setQ(e.target.value)} />
+        <input className="input" placeholder={tab === 'students' ? 'Öğrenci, veli, telefon veya öğretmen ara…' : 'Öğretmen veya branş ara…'} value={q} onChange={e => setQ(e.target.value)} />
         {titles.length > 1 && (
           <div className="chips" style={{ justifyContent: 'flex-start' }}>
             <button className={'chip' + (branchTitle === 'all' ? ' active' : '')} onClick={() => setBranchTitle('all')}>Tüm branşlar</button>
@@ -147,10 +156,12 @@ export function ArchiveScreen() {
             {studentList.slice(0, shown).map(s => {
               const last = lastSession.get(s.id)
               const count = studentMonth.get(s.id)
+              const parent = userById(s.parentId)
               return (
                 <div key={s.id} className="card row-card" role="button" tabIndex={0} onClick={() => openStudent(s.id)} onKeyDown={e => e.key === 'Enter' && openStudent(s.id)}>
                   <div className="card-title">{s.name} <span className={'badge ' + (s.kind === 'private' ? 'badge-green' : 'badge-blue')}>{s.kind === 'private' ? 'Özel' : 'Resmi'}</span></div>
-                  <div className="card-sub">Veli: {tName(s.parentId)} · {teachersOf(s).map(id => `${tName(id)}${userById(id)?.title ? ` (${userById(id)?.title})` : ''}`).join(', ') || 'öğretmen atanmamış'}</div>
+                  <div className="card-sub">Veli: {parent?.name ?? '—'}{parent?.phone ? ` · 📞 ${parent.phone}` : ''}</div>
+                  <div className="card-sub">{teachersOf(s).map(id => `${tName(id)}${userById(id)?.title ? ` (${userById(id)?.title})` : ''}`).join(', ') || 'öğretmen atanmamış'}</div>
                   <div className="card-sub">{count ? `Bu ay ${count} seans` : '⚠️ Bu ay seans yok'}{last ? ` · son seans ${fmtDate(last)}` : ''}</div>
                 </div>
               )
