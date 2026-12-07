@@ -2,7 +2,7 @@
 // Yetki kontrolünü sunucudaki RLS kuralları yapar; istemci yalnızca kendi görebildiği kayıtları alır.
 import { supabase } from './supabase'
 
-export const STORES = ['users', 'students', 'sessions', 'messages', 'media', 'blobs', 'audit', 'announcements', 'guidance', 'appointments', 'profiles', 'assessments'] as const
+export const STORES = ['users', 'students', 'sessions', 'messages', 'media', 'blobs', 'audit', 'announcements', 'guidance', 'appointments', 'profiles', 'assessments', 'dm'] as const
 export type StoreName = (typeof STORES)[number]
 
 type Row = Record<string, unknown>
@@ -15,6 +15,7 @@ const CFG: Partial<Record<StoreName, Cfg>> = {
   announcements: { table: 'announcements', cols: ['id', 'body', 'author_name', 'created_at'], rename: { text: 'body' } },
   audit: { table: 'audit_log', cols: ['id', 'at', 'actor_id', 'actor_name', 'actor_role', 'category', 'action', 'detail'] },
   guidance: { table: 'guidance_notes', cols: ['id', 'student_id', 'author_id', 'author_name', 'kind', 'note', 'follow_up_date', 'follow_up_done', 'shared_with_parent', 'shared_with_teachers', 'created_at', 'archived'] },
+  dm: { table: 'direct_messages', cols: ['id', 'sender_id', 'recipient_id', 'sender_name', 'body', 'read_at', 'created_at'], rename: { text: 'body' } },
   appointments: { table: 'appointments', cols: ['id', 'student_id', 'teacher_id', 'appt_date', 'appt_time', 'status', 'note', 'created_at', 'archived'], rename: { date: 'appt_date', time: 'appt_time' } },
 }
 const FORM_TABLE: Partial<Record<StoreName, string>> = { profiles: 'student_profiles', assessments: 'assessments' }
@@ -136,7 +137,7 @@ export const idb = {
 
   /** Tek çağrıda tüm tabloların değişenleri (sunucuda changes_since fonksiyonu kuruluysa; yoksa null). */
   async changesSince(cursors: Record<string, string>): Promise<Partial<Record<StoreName, { rows: unknown[]; cursor: string; more: boolean }>> | null> {
-    const tableOf: Partial<Record<StoreName, string>> = { sessions: 'sessions', messages: 'messages', media: 'media', guidance: 'guidance_notes', appointments: 'appointments', announcements: 'announcements', audit: 'audit_log' }
+    const tableOf: Partial<Record<StoreName, string>> = { sessions: 'sessions', messages: 'messages', media: 'media', guidance: 'guidance_notes', appointments: 'appointments', announcements: 'announcements', audit: 'audit_log', dm: 'direct_messages' }
     const since: Record<string, string> = {}
     for (const [store, table] of Object.entries(tableOf)) if (cursors[store]) since[table!] = cursors[store]
     const { data, error } = await supabase.rpc('changes_since', { since })

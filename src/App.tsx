@@ -29,7 +29,7 @@ function Clock() {
 }
 
 function Shell() {
-  const { ready, me, unreadCount } = useStore()
+  const { ready, me, unreadCount, directUnread } = useStore()
   const [tab, setTab] = useState<Tab>('home')
   const [focusStudent, setFocusStudent] = useState<string | null>(null)
 
@@ -56,7 +56,7 @@ function Shell() {
       ? [
           { tab: 'home', icon: '🏠', label: 'Ana Sayfa' },
           { tab: 'sessions', icon: '📚', label: 'Çalışmalar' },
-          { tab: 'messages', icon: '💬', label: 'Öğretmene Yaz', badge: unreadCount() },
+          { tab: 'messages', icon: '💬', label: 'Öğretmene Yaz', badge: unreadCount() + directUnread },
           { tab: 'calendar', icon: '📅', label: 'Randevular' },
           { tab: 'profile', icon: '👤', label: 'Profil' },
         ]
@@ -66,7 +66,7 @@ function Shell() {
             { tab: 'archive', icon: '🗂️', label: 'Öğrenciler' },
             { tab: 'guidance', icon: '📝', label: 'Kayıtlar' },
             { tab: 'calendar', icon: '📅', label: 'Takvim' },
-            { tab: 'messages', icon: '💬', label: 'Mesajlar', badge: unreadCount() },
+            { tab: 'messages', icon: '💬', label: 'Mesajlar', badge: unreadCount() + directUnread },
             { tab: 'profile', icon: '👤', label: 'Profil' },
           ]
       : me.role === 'teacher'
@@ -74,12 +74,12 @@ function Shell() {
             { tab: 'home', icon: '🏠', label: 'Ana Sayfa' },
             { tab: 'session', icon: '➕', label: 'Seans Gir' },
             { tab: 'calendar', icon: '📅', label: 'Takvim' },
-            { tab: 'messages', icon: '💬', label: 'Mesajlar', badge: unreadCount() },
+            { tab: 'messages', icon: '💬', label: 'Mesajlar', badge: unreadCount() + directUnread },
             { tab: 'profile', icon: '👤', label: 'Profil' },
           ]
         : [
             { tab: 'home', icon: '🏠', label: 'Panel' },
-            { tab: 'messages', icon: '💬', label: 'Konuşmalar', badge: unreadCount() },
+            { tab: 'messages', icon: '💬', label: 'Konuşmalar', badge: unreadCount() + directUnread },
             { tab: 'archive', icon: '🧒', label: 'Öğrenciler' },
             { tab: 'manage', icon: '🛠️', label: 'Yönetim' },
             { tab: 'calendar', icon: '📅', label: 'Takvim' },
@@ -102,7 +102,7 @@ function Shell() {
       {me.role === 'admin' && tab === 'manage' && <AdminManage />}
       {me.role === 'admin' && tab === 'audit' && <AdminAudit onBack={() => open('home')} />}
       {me.role === 'counselor' && tab === 'home' && <CounselorHome onGo={t => open(t)} />}
-      {(me.role === 'admin' || me.role === 'counselor') && tab === 'archive' && <ArchiveScreen />}
+      {(me.role === 'admin' || me.role === 'counselor') && tab === 'archive' && <ArchiveScreen onAddStudent={() => open('register')} />}
       {(me.role === 'counselor' || me.role === 'admin') && tab === 'guidance' && <GuidanceScreen />}
       {tab === 'files' && me.role !== 'parent' && <StudentFileScreen key={focusStudent ?? 'all'} initialStudentId={focusStudent} />}
       {(me.role === 'admin' || me.role === 'counselor') && tab === 'register' && <RegistrationScreen onBack={() => open('home')} />}

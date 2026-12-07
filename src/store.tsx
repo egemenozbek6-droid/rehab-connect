@@ -6,7 +6,7 @@ import { fetchLastLogins, idb, requestPersistence } from './lib/idb'
 import { supabase } from './lib/supabase'
 import { toLoginEmail } from './lib/phoneLogin'
 import { ymd } from './lib/dates'
-import type { Announcement, Appointment, ApptStatus, AuditCategory, AuditEntry, BlobRecord, GuidanceKind, GuidanceNote, Media, Message, ModulePick, Prepared, Role, Session, Student, StudentForm, User } from './types'
+import type { Announcement, Appointment, DirectMessage, ApptStatus, AuditCategory, AuditEntry, BlobRecord, GuidanceKind, GuidanceNote, Media, Message, ModulePick, Prepared, Role, Session, Student, StudentForm, User } from './types'
 
 
 export type SessionInput = {
@@ -38,6 +38,10 @@ type Store = {
   lastLogins: Record<string, string> | null
   loadStudentHistory: (studentId: string) => Promise<void>
   reloadAll: () => Promise<void>
+  directMessages: DirectMessage[]
+  directUnread: number
+  sendDirect: (recipientId: string, text: string) => Promise<void>
+  markDirectRead: (partnerId: string) => Promise<void>
   userById: (id: string) => User | undefined
   studentById: (id: string) => Student | undefined
   monthlyCount: (studentId: string, teacherId?: string) => number
@@ -109,6 +113,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const refreshing = useRef(false)
   const [guidanceAll, setGuidanceAll] = useState<GuidanceNote[]>([])
   const [appointmentsAll, setAppointmentsAll] = useState<Appointment[]>([])
+  const [dmAll, setDmAll] = useState<DirectMessage[]>([])
   const [profilesAll, setProfilesAll] = useState<StudentForm[]>([])
   const [assessmentsAll, setAssessmentsAll] = useState<StudentForm[]>([])
 
@@ -123,7 +128,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const myRole = u.find(x => x.id === session.data.session?.user.id)?.role
     const opts = myRole === 'admin' || myRole === 'counselor' ? { since: new Date(Date.now() - HISTORY_DAYS * 86_400_000).toISOString() } : undefined
     historyLoaded.current.clear()
-    const [st, se, ms, md, an, au, gd, ap, pf, asx] = await Promise.all([
+    const [st, se, ms, md, an, au, gd, ap, pf, asx, dm] = await Promise.all([
       idb.getAll<Student>('students'),
       idb.getAll<Session>('sessions', opts),
       idb.getAll<Message>('messages', opts),
@@ -134,6 +139,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       idb.getAll<Appointment>('appointments', opts),
       idb.getAll<StudentForm>('profiles'),
       idb.getAll<StudentForm>('assessments'),
+      idb.getAll<DirectMessage>('dm').catch(() => [] as DirectMessage[]), // tablo henüz kurulmadıysa uygulama bozulmasın
     ])
     setUsers(u)
     setStudents(st)
@@ -144,11 +150,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setAudit(au.sort((a, b) => b.at.localeCompare(a.at)))
     setGuidanceAll(gd.sort(byDateDesc))
     setAppointmentsAll(ap)
+    setDmAll(dm)
     setProfilesAll(pf)
     setAssessmentsAll(asx)
     const EPOCH = '1970-01-01T00:00:00.000Z'
     const newest = (rows: object[], key: 'updatedAt' | 'at') => rows.reduce<string>((m, r) => { const v = (r as Record<string, string | undefined>)[key]; return v && v > m ? v : m }, EPOCH)
-    cursors.current = { sessions: newest(se, 'updatedAt'), messages: newest(ms, 'updatedAt'), media: newest(md, 'updatedAt'), announcements: newest(an, 'updatedAt'), guidance: newest(gd, 'updatedAt'), appointments: newest(ap, 'updatedAt'), audit: newest(au, 'at') }
+    cursors.current = { sessions: newest(se, 'updatedAt'), messages: newest(ms, 'updatedAt'), media: newest(md, 'updatedAt'), announcements: newest(an, 'updatedAt'), guidance: newest(gd, 'updatedAt'), appointments: newest(ap, 'updatedAt'), audit: newest(au, 'at'), dm: newest(dm, 'updatedAt') }
     setLastLogins(await fetchLastLogins())
     return u
   }, [])
@@ -172,12 +179,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const gd = (r.guidance?.rows ?? []) as GuidanceNote[]
           const ap = (r.appointments?.rows ?? []) as Appointment[]
           const au = (r.audit?.rows ?? []) as AuditEntry[]
+          const dm = (r.dm?.rows ?? []) as DirectMessage[]
           if (se.length) setSessions(l => mergeById(l, se).sort(byDateDesc))
           if (ms.length) setMessages(l => mergeById(l, ms).sort(byDateAsc))
           if (md.length) setMedia(l => mergeById(l, md).sort(byDateDesc))
           if (an.length) setAnnouncements(l => mergeById(l, an).sort(byDateDesc))
           if (gd.length) setGuidanceAll(l => mergeById(l, gd).sort(byDateDesc))
           if (ap.length) setAppointmentsAll(l => mergeById(l, ap))
+          if (dm.length) setDmAll(l => mergeById(l, dm).sort(byDateAsc))
           if (au.length) setAudit(l => mergeById(l, au).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 300))
           for (const [store, part] of Object.entries(r)) if (part) c[store] = part.cursor
           if (!Object.values(r).some(part => part?.more)) return
@@ -185,7 +194,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (!rpcOff.current) return
       }
       const isAdmin = latest.current.me?.role === 'admin'
-      const [se, ms, md, an, gd, ap, au] = await Promise.all([
+      const [se, ms, md, an, gd, ap, au, dm] = await Promise.all([
         idb.getChanged<Session>('sessions', c.sessions),
         idb.getChanged<Message>('messages', c.messages),
         idb.getChanged<Media>('media', c.media),
@@ -193,6 +202,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         idb.getChanged<GuidanceNote>('guidance', c.guidance),
         idb.getChanged<Appointment>('appointments', c.appointments),
         isAdmin ? idb.getChanged<AuditEntry>('audit', c.audit) : Promise.resolve([] as AuditEntry[]),
+        idb.getChanged<DirectMessage>('dm', c.dm).catch(() => [] as DirectMessage[]),
       ])
       const stamp = (key: string, rows: object[], field: 'updatedAt' | 'at' = 'updatedAt') => {
         for (const r of rows) { const v = (r as Record<string, string | undefined>)[field]; if (v && v > (c[key] ?? '')) c[key] = v }
@@ -203,6 +213,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (an.length) { stamp('announcements', an); setAnnouncements(l => mergeById(l, an).sort(byDateDesc)) }
       if (gd.length) { stamp('guidance', gd); setGuidanceAll(l => mergeById(l, gd).sort(byDateDesc)) }
       if (ap.length) { stamp('appointments', ap); setAppointmentsAll(l => mergeById(l, ap)) }
+      if (dm.length) { stamp('dm', dm); setDmAll(l => mergeById(l, dm).sort(byDateAsc)) }
       if (au.length) { stamp('audit', au, 'at'); setAudit(l => mergeById(l, au).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 300)) }
     } catch (error) {
       if (/updated_at|42703/i.test(error instanceof Error ? error.message : '')) deltaOff.current = true
@@ -402,7 +413,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const store: Store = {
     ready,
     me,
-    users: me?.role === 'admin' || me?.role === 'counselor' ? users : [],
+    users: me?.role === 'admin' || me?.role === 'counselor' || me?.role === 'teacher' ? users : [],
     students: visibleStudents,
     sessions: visibleSessions,
     messages: visibleMessages,
@@ -412,6 +423,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     lastLogins: me?.role === 'admin' ? lastLogins : null,
     loadStudentHistory,
     reloadAll: async () => { await loadAll() },
+    directMessages: dmAll.filter(m => m.senderId === me?.id || m.recipientId === me?.id),
+    directUnread: dmAll.filter(m => m.recipientId === me?.id && !m.readAt).length,
+    sendDirect: async (recipientId, text) => {
+      const user = requireMe()
+      if (!['admin', 'teacher', 'counselor'].includes(user.role)) throw new Error('Bu özellik yalnızca personel içindir.')
+      const body = text.trim()
+      if (!body) throw new Error('Mesaj boş olamaz.')
+      if (body.length > 4000) throw new Error('Mesaj çok uzun.')
+      const to = users.find(u => u.id === recipientId && !u.archived && ['admin', 'teacher', 'counselor'].includes(u.role))
+      if (!to || to.id === user.id) throw new Error('Alıcı geçersiz.')
+      const msg: DirectMessage = { id: uid('dm'), senderId: user.id, recipientId, senderName: user.name, text: body, createdAt: new Date().toISOString() }
+      await idb.put('dm', msg)
+      setDmAll(l => [...l, msg])
+    },
+    markDirectRead: async partnerId => {
+      const user = requireMe()
+      const unread = dmAll.filter(m => m.senderId === partnerId && m.recipientId === user.id && !m.readAt)
+      if (!unread.length) return
+      const now = new Date().toISOString()
+      const updated = unread.map(m => ({ ...m, readAt: now }))
+      for (const m of updated) await idb.put('dm', m)
+      setDmAll(l => l.map(m => updated.find(u => u.id === m.id) ?? m))
+    },
     guidance: visibleGuidance,
     appointments: visibleAppointments,
     profiles: visibleProfiles,

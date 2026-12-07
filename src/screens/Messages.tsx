@@ -7,6 +7,7 @@ import { Avatar, Empty, Field, Header, Segmented, Sheet, roleName } from '../com
 import { fmtDay, fmtTime } from '../lib/dates'
 import { useAttachments } from '../lib/useAttachments'
 import { useToast } from '../lib/toastContext'
+import { StaffMessages } from './StaffMessages'
 import type { Message, Student } from '../types'
 
 export function Announcements() {
@@ -28,7 +29,8 @@ export function Announcements() {
 }
 
 export function MessagesScreen({ focusStudentId }: { focusStudentId: string | null }) {
-  const { me, students, messages, userById } = useStore()
+  const { me, students, messages, userById, directUnread } = useStore()
+  const [view, setView] = useState<'students' | 'staff'>('students')
   const [shown, setShown] = useState(50)
   const [openId, setOpenId] = useState<string | null>(focusStudentId)
   const [query, setQuery] = useState('')
@@ -72,10 +74,13 @@ export function MessagesScreen({ focusStudentId }: { focusStudentId: string | nu
     return <ThreadView studentId={activeId} initialChannel={openChannel === 'staff' || scope === 'staff' ? 'staff' : 'parent'} onBack={autoOpen ? undefined : () => setOpenId(null)} />
   }
 
+  if (me.role !== 'parent' && view === 'staff') return <StaffMessages onSwitch={setView} />
+
   return (
     <>
       <Header title={me.role === 'admin' ? 'Tüm Konuşmalar' : 'Mesajlar'} role={me.role} />
       <div className="content">
+        {me.role !== 'parent' && <Segmented value={view} onChange={setView} options={[{ value: 'students', label: '🧒 Öğrenci konuşmaları' }, { value: 'staff', label: `🔒 Personel${directUnread ? ` (${directUnread})` : ''}` }]} />}
         {me.role !== 'parent' && <button className="btn btn-primary" style={{ marginBottom: 12 }} onClick={() => setComposing(true)}>✏️ Yeni mesaj yaz / sohbet başlat</button>}
         <Segmented value={scope} onChange={setScope} options={[{ value: 'all', label: 'Hepsi' }, { value: 'unread', label: 'Okunmamış' }, ...(me.role === 'admin' || me.role === 'teacher' ? [{ value: 'staff' as const, label: '🔒 Özel' }] : [])]} />
         {(me.role === 'admin' || me.role === 'counselor') && (
