@@ -31,7 +31,12 @@ Deno.serve(async req => {
   const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '')
   const { data: auth } = await admin.auth.getUser(token)
   if (!auth?.user) return fail('Oturum geçersiz. Lütfen yeniden giriş yapın.', 401)
-  const { data: caller } = await admin.from('profiles').select('role, name, archived').eq('id', auth.user.id).single()
+  const { data: caller, error: callerErr } = await admin.from('profiles').select('role, name, archived').eq('id', auth.user.id).maybeSingle()
+  if (callerErr) {
+    // Yetki sorunu değil, sunucunun profil tablosunu okuyamaması (genelde tablo izni eksik). Gerçek nedeni göster.
+    console.error('profil okunamadı:', callerErr.message)
+    return fail(`Sunucu hatası: profil okunamadı (${callerErr.message}).`, 500)
+  }
   if (!caller || caller.archived || !['admin', 'counselor'].includes(caller.role)) return fail('Bu işlem için yetkiniz yok.', 403)
 
   let body: Record<string, any>
@@ -119,6 +124,29 @@ Deno.serve(async req => {
       await createUser(role, name, email, clean(body.phone), clean(body.title), password)
       await audit(`${name} (${role})`, 'Yeni personel hesabı açıldı')
       return json({ ok: true, username: email, password })
+    }
+
+    if (action === 'changeEmail') {
+      // Giriş e-postası auth.users tablosunda durur; profil e-postasıyla birlikte değiştirilir. Yalnızca müdür.
+      if (caller.role !== 'admin') return fail('E-posta değiştirme yalnızca müdür içindir.', 403)
+      const userId = clean(body.userId)
+      const email = clean(body.email).toLowerCase()
+      if (!/^\S+@\S+\.\S+$/.test(email)) return fail('Geçerli bir e-posta yazın.')
+      const { data: target, error: tErr } = await admin.from('profiles').select('id, name, email').eq('id', userId).maybeSingle()
+      if (tErr) return fail(`Sunucu hatası: ${tErr.message}`, 500)
+      if (!target) return fail('Kullanıcı bulunamadı.')
+      if (target.email === email) return json({ ok: true })
+      const { data: dup } = await admin.from('profiles').select('id').eq('email', email).neq('id', userId).maybeSingle()
+      if (dup) return fail('Bu e-posta başka bir hesapta kullanılıyor.')
+      const { error: authErr } = await admin.auth.admin.updateUserById(userId, { email, email_confirm: true })
+      if (authErr) return fail(`E-posta değiştirilemedi: ${authErr.message}`)
+      const { error: pErr } = await admin.from('profiles').update({ email }).eq('id', userId)
+      if (pErr) {
+        await admin.auth.admin.updateUserById(userId, { email: target.email, email_confirm: true }) // geri al
+        return fail(`Profil güncellenemedi: ${pErr.message}`, 500)
+      }
+      await audit(`${target.name}: ${target.email} → ${email}`, 'E-posta değiştirildi')
+      return json({ ok: true })
     }
 
     return fail('Bilinmeyen işlem.')

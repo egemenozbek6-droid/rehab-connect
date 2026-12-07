@@ -197,7 +197,7 @@ export function AdminGallery() {
   )
 }
 
-type ManageTab = 'students' | 'teachers' | 'counselors' | 'parents'
+type ManageTab = 'students' | 'teachers' | 'counselors' | 'parents' | 'admins'
 
 export function AdminManage() {
   const { users, students, monthlyCount, setArchived, userById } = useStore()
@@ -225,6 +225,7 @@ export function AdminManage() {
   const teachers = users.filter(u => u.role === 'teacher' && (!term || norm(`${u.name} ${u.title ?? ''}`).includes(term)))
   const counselors = users.filter(u => u.role === 'counselor' && (!term || norm(u.name).includes(term)))
   const parents = users.filter(u => u.role === 'parent' && (!term || norm(u.name).includes(term)))
+  const admins = users.filter(u => u.role === 'admin' && (!term || norm(u.name).includes(term)))
   const allFiltered = students
     .filter(s => teacherF === 'all' || teachersOf(s).includes(teacherF))
     .filter(s => kindF === 'all' || (kindF === 'private') === !isLimited(s))
@@ -236,6 +237,7 @@ export function AdminManage() {
     teachers: 'Yeni öğretmen',
     counselors: 'Yeni rehber',
     parents: 'Yeni veli',
+    admins: 'Yeni yönetici',
   }[tab]
 
   return (
@@ -250,12 +252,17 @@ export function AdminManage() {
             { value: 'teachers', label: 'Öğretmen' },
             { value: 'counselors', label: 'Rehber' },
             { value: 'parents', label: 'Veli' },
+            { value: 'admins', label: 'Yönetici' },
           ]}
         />
         <input className="input" type="search" placeholder="İsim ara…" value={q} onChange={e => setQ(e.target.value)} />
-        <button className="btn btn-primary" style={{ marginBottom: 12 }} onClick={() => setForm({ kind: tab })}>
-          + {addButtonLabel}
-        </button>
+        {tab === 'students' ? (
+          <button className="btn btn-primary" style={{ marginBottom: 12 }} onClick={() => setForm({ kind: tab })}>
+            + {addButtonLabel}
+          </button>
+        ) : (
+          <p className="card-sub" style={{ marginBottom: 12 }}>Yeni hesap açmak için Panel → <strong>Yeni kayıt</strong> (veli/öğrenci veya Personel sekmesi).</p>
+        )}
         {tab === 'students' && (
           <>
             <button className="btn btn-outline" style={{ marginBottom: 12 }} onClick={() => setImporting(true)}>📥 Toplu yükle (Excel/CSV)</button>
@@ -314,6 +321,16 @@ export function AdminManage() {
           />
         ))}
 
+        {tab === 'admins' && admins.map(user => (
+          <UserRow
+            key={user.id}
+            user={user}
+            subtitle={user.title ?? 'Yönetici'}
+            onEdit={() => setForm({ kind: 'admins', id: user.id })}
+            onArchive={() => archive('user', user.id, !user.archived)}
+          />
+        ))}
+
         {tab === 'parents' && parents.map(user => (
           <UserRow
             key={user.id}
@@ -329,7 +346,7 @@ export function AdminManage() {
       {form && form.kind === 'students' && <StudentForm existing={students.find(s => s.id === form.id)} onClose={() => setForm(null)} />}
       {form && form.kind !== 'students' && (
         <UserForm
-          role={form.kind === 'teachers' ? 'teacher' : form.kind === 'counselors' ? 'counselor' : 'parent'}
+          role={form.kind === 'teachers' ? 'teacher' : form.kind === 'counselors' ? 'counselor' : form.kind === 'admins' ? 'admin' : 'parent'}
           existing={users.find(u => u.id === form.id)}
           onClose={() => setForm(null)}
         />
@@ -404,23 +421,26 @@ function PasswordSheet({ user, onClose }: { user: User; onClose: () => void }) {
   )
 }
 
-function UserForm({ role, existing, onClose }: { role: 'teacher' | 'counselor' | 'parent'; existing?: User; onClose: () => void }) {
-  const { saveUser } = useStore()
+function UserForm({ role, existing, onClose }: { role: 'teacher' | 'counselor' | 'parent' | 'admin'; existing?: User; onClose: () => void }) {
+  const { saveUser, changeEmail } = useStore()
   const toast = useToast()
   const [name, setName] = useState(existing?.name ?? '')
-  const [email, setEmail] = useState(existing?.email ?? '')
+  const phoneOnly = !!existing && isPhoneAccount(existing.email)
+  const [email, setEmail] = useState(phoneOnly ? '' : existing?.email ?? '')
   const [phone, setPhone] = useState(existing?.phone ?? '')
   const [title, setTitle] = useState(existing?.title ?? (role === 'counselor' ? 'Rehber Öğretmen' : ''))
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
-  const roleTitle = { teacher: 'öğretmen', counselor: 'rehber', parent: 'veli' }[role]
+  const roleTitle = { teacher: 'öğretmen', counselor: 'rehber', parent: 'veli', admin: 'yönetici' }[role]
 
   const submit = async () => {
     setBusy(true)
     setError('')
     try {
-      await saveUser({ id: existing?.id, role, name, email, phone, title })
+      const typed = email.trim().toLowerCase()
+      if (existing && typed && typed !== existing.email.toLowerCase()) await changeEmail(existing.id, typed) // giriş adresi sunucuda değişir
+      await saveUser({ id: existing?.id, role, name, email: typed || existing?.email || '', phone, title })
       toast(existing ? 'Kullanıcı güncellendi.' : 'Kullanıcı eklendi.')
       onClose()
     } catch (e) {
@@ -433,7 +453,7 @@ function UserForm({ role, existing, onClose }: { role: 'teacher' | 'counselor' |
   return (
     <Sheet title={`${existing ? 'Düzenle' : 'Yeni'} ${roleTitle}`} onClose={onClose}>
       <Field label="Ad soyad"><input className="input" value={name} onChange={event => setName(event.target.value)} autoFocus /></Field>
-      <Field label="E-posta"><input className="input" type="email" value={email} onChange={event => setEmail(event.target.value)} /></Field>
+      <Field label={phoneOnly ? 'E-posta (şu an telefonla giriyor; yazarsanız giriş e-postayla olur)' : 'E-posta (giriş adresi)'}><input className="input" type="email" value={email} onChange={event => setEmail(event.target.value)} placeholder={phoneOnly ? 'boş bırakırsanız telefonla girmeye devam eder' : ''} /></Field>
       <Field label="Telefon"><input className="input" type="tel" value={phone} onChange={event => setPhone(event.target.value)} /></Field>
       {(role === 'teacher' || role === 'counselor') && (
         <Field label="Unvan">

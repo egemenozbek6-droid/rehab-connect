@@ -18,7 +18,7 @@ export type SessionInput = {
   lessonNote: string
   files: Prepared[]
 }
-export type UserInput = { id?: string; role: Exclude<Role, 'admin'>; name: string; email: string; phone?: string; title?: string; password?: string }
+export type UserInput = { id?: string; role: Role; name: string; email: string; phone?: string; title?: string; password?: string }
 export type StudentInput = { id?: string; name: string; age: number; parentId: string; teacherId: string; teacherIds?: string[]; kind?: 'official' | 'private' }
 export type ArchiveKind = 'user' | 'student' | 'session' | 'media' | 'message' | 'guidance'
 export type GuidanceInput = { studentId: string; kind: GuidanceKind; note: string; followUpDate?: string; sharedWithParent: boolean; sharedWithTeachers: boolean }
@@ -50,6 +50,7 @@ type Store = {
   markThreadRead: (studentId: string, channel?: 'parent' | 'staff') => Promise<void>
   announce: (text: string) => Promise<void>
   saveUser: (input: UserInput) => Promise<void>
+  changeEmail: (userId: string, email: string) => Promise<void>
   saveStudent: (input: StudentInput) => Promise<void>
   setArchived: (kind: ArchiveKind, id: string, archived: boolean) => Promise<void>
   guidance: GuidanceNote[]
@@ -697,20 +698,36 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!/^\S+@\S+\.\S+$/.test(email)) throw new Error('Geçerli bir e-posta girin.')
       if (users.some(u => u.email.toLowerCase() === email && u.id !== input.id)) throw new Error('Bu e-posta başka bir hesapta kullanılıyor.')
       const existing = input.id ? users.find(u => u.id === input.id) : undefined
-      const roleNameTr = { teacher: 'öğretmen', parent: 'veli', counselor: 'rehber' }[input.role]
+      const roleNameTr = { teacher: 'öğretmen', parent: 'veli', counselor: 'rehber', admin: 'yönetici' }[input.role]
       const record: User = {
         id: existing?.id ?? uid('u'),
         role: existing?.role ?? input.role,
         name,
-        email,
+        email: existing ? existing.email : email,
         phone: input.phone?.trim() || undefined,
         title: input.role === 'teacher' || input.role === 'counselor' ? input.title?.trim() || undefined : undefined,
         passwordHash: existing?.passwordHash ?? '',
         archived: existing?.archived,
       }
       await idb.put('users', record)
-      setUsers(list => (existing ? list.map(u => (u.id === record.id ? record : u)) : [...list, record]))
+      setUsers(list => (existing ? list.map(u => (u.id === record.id ? { ...record, email: u.email } : u)) : [...list, record]))
       await log('yonetim', existing ? 'Kullanıcı güncellendi' : 'Kullanıcı eklendi', `${record.name} (${roleNameTr})`)
+    },
+
+    changeEmail: async (userId, email) => {
+      const user = requireMe()
+      if (user.role !== 'admin') throw new Error('E-posta değiştirme yalnızca müdür içindir.')
+      const next = email.trim().toLowerCase()
+      if (!/^\S+@\S+\.\S+$/.test(next)) throw new Error('Geçerli bir e-posta girin.')
+      if (users.some(u => u.email.toLowerCase() === next && u.id !== userId)) throw new Error('Bu e-posta başka bir hesapta kullanılıyor.')
+      const { data, error } = await supabase.functions.invoke('create-account', { body: { action: 'changeEmail', userId, email: next } })
+      if (error) {
+        let message = 'E-posta değiştirilemedi. Bağlantıyı kontrol edin.'
+        try { const j = await (error as { context?: Response }).context?.json(); if (j?.error) message = j.error } catch { /* varsayılan */ }
+        throw new Error(message)
+      }
+      if (data?.error) throw new Error(data.error)
+      setUsers(list => list.map(u => (u.id === userId ? { ...u, email: next } : u)))
     },
 
     saveStudent: async input => {
@@ -731,6 +748,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setArchived: async (kind, id, archived) => {
       const user = requireMe()
       if (user.role !== 'admin') throw new Error('Bu işlem için yönetici yetkisi gerekir.')
+      if (kind === 'user' && archived && users.find(u => u.id === id)?.role === 'admin' && users.filter(u => u.role === 'admin' && !u.archived).length <= 1) throw new Error('Son yönetici hesabı arşivlenemez.')
       if (kind === 'user' && id === user.id) throw new Error('Kendi hesabınızı arşivleyemezsiniz.')
       const flag = <T extends { id: string; archived?: boolean }>(list: T[]) => list.map(x => (x.id === id ? { ...x, archived } : x))
       const apply = async <T extends { id: string; archived?: boolean }>(storeName: 'users' | 'students' | 'sessions' | 'messages' | 'media' | 'guidance', list: T[], set: (fn: (l: T[]) => T[]) => void) => {
