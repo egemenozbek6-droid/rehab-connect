@@ -50,9 +50,7 @@ export type Message = {
   mediaIds: string[]
   sessionId?: string
   channel?: 'staff'
-  /** Özel (yönetim) yazışmada karşı taraftaki öğretmen; öğretmenler birbirinin yazışmasını görmez. */
   staffTeacherId?: string
-  /** Veli konuşmasında hangi öğretmenle yazışıldığı (öğretmenler birbirinin konuşmasını görmez). */
   toTeacherId?: string
   archived?: boolean
 }
@@ -114,7 +112,6 @@ export type Prepared = {
 
 export type GuidanceKind = 'aile' | 'degerlendirme' | 'bep' | 'okul' | 'yonlendirme' | 'diger'
 
-/** Rehber öğretmen kaydı (MEB Özel Eğitim Kurumları Yönetmeliği md. 14'teki görevlere göre). */
 export type GuidanceNote = {
   id: string
   studentId: string
@@ -122,7 +119,6 @@ export type GuidanceNote = {
   authorName: string
   kind: GuidanceKind
   note: string
-  /** YYYY-MM-DD; takip gerektiren kayıtlar için */
   followUpDate?: string
   followUpDone?: boolean
   sharedWithParent: boolean
@@ -132,22 +128,20 @@ export type GuidanceNote = {
 }
 
 export type ApptStatus = 'planned' | 'attended' | 'absent' | 'excused' | 'cancelled'
-/** Randevu + devam durumu: tek kayıt hem planı hem devamsızlık takibini tutar. */
 export type Appointment = {
   id: string
   studentId: string
   teacherId: string
-  date: string // YYYY-AA-GG
-  time: string // SS:DD
+  date: string
+  time: string
   status: ApptStatus
   note?: string
   createdAt: string
   archived?: boolean
 }
 
-/** Öğrenci başına tek kayıt: genel bilgi formu ve rehberlik ön değerlendirmesi aynı yapıyı kullanır. */
 export type StudentForm = {
-  id: string // = studentId
+  id: string
   studentId: string
   fields: Record<string, string>
   updatedAt: string
