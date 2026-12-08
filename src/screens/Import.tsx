@@ -243,7 +243,7 @@ export function ImportSheet({ onClose }: { onClose: () => void }) {
           })),
       }
 
-      const reload = (store.refresh ?? store.loadAll ?? store.reload ?? store.init) as (() => Promise<void>) | undefined
+      const reload = (store.reloadAll ?? store.refresh ?? store.loadAll ?? store.reload ?? store.init) as (() => Promise<void>) | undefined
       if (typeof reload === 'function') {
         await reload().catch(() => {})
       }
