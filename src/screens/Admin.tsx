@@ -15,7 +15,7 @@ import type { AuditCategory, Media, Student, User } from '../types'
 
 const categoryLabel: Record<AuditCategory, string> = { giris: 'Giriş', mesaj: 'Mesaj', seans: 'Seans', medya: 'Medya', yonetim: 'Yönetim', rehberlik: 'Rehberlik' }
 
-export function AdminHome({ onAudit, onGallery, onGo }: { onAudit: () => void; onGallery: () => void; onGo: (tab: 'archive' | 'messages' | 'manage' | 'report' | 'calendar' | 'transfer' | 'register' | 'files') => void }) {
+export function AdminHome({ onAudit, onGallery, onGo }: { onAudit: () => void; onGallery: () => void; onGo: (tab: 'archive' | 'messages' | 'manage' | 'report' | 'calendar' | 'transfer' | 'register' | 'files' | 'bugs') => void }) {
   const { me, users, students, sessions, media, audit, announce } = useStore()
   const toast = useToast()
   const [text, setText] = useState('')
@@ -118,6 +118,11 @@ export function AdminHome({ onAudit, onGallery, onGo }: { onAudit: () => void; o
         <button className="audit-entry" onClick={onGallery}>
           <span className="audit-entry-icon">🖼️</span>
           <span><strong>Medya arşivi</strong><small>{stats.media} dosya · {formatSize(stats.mediaSize)}</small></span>
+        </button>
+
+        <button className="audit-entry" onClick={() => onGo('bugs')}>
+          <span className="audit-entry-icon">🐛</span>
+          <span><strong>Sorun bildirimleri</strong><small>Pilot geri bildirimleri ve hata kayıtları</small></span>
         </button>
 
         <h3 className="section-heading">Son aktiviteler</h3>
@@ -379,7 +384,7 @@ function UserRow({ user, subtitle, onEdit, onArchive }: { user: User; subtitle: 
 
 const makePassword = () => {
   const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789'
-  return Array.from(crypto.getRandomValues(new Uint8Array(8)), b => alphabet[b % alphabet.length]).join('')
+  return Array.from(crypto.getRandomValues(new Uint8Array(6)), b => alphabet[b % alphabet.length]).join('')
 }
 
 /** Yönetici başka bir kullanıcının şifresini sıfırlar (şifresini unutan velinin/öğretmenin ilk başvurusu). */
