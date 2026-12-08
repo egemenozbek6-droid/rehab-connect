@@ -4,6 +4,7 @@ import './styles.css'
 import { APP_NAME } from './lib/brand'
 import { StoreProvider, useStore } from './store'
 import { ToastHost } from './components/ToastHost'
+import { AdminBugReports } from './components/BugReport'
 import { AdminAudit, AdminGallery, AdminHome, AdminManage } from './screens/Admin'
 import { ArchiveScreen } from './screens/Archive'
 import { CounselorHome, GuidanceScreen } from './screens/Guidance'
@@ -16,7 +17,7 @@ import { ReportScreen } from './screens/Report'
 import { ProfileScreen } from './screens/Profile'
 import { TeacherHome, TeacherSession } from './screens/Teacher'
 
-type Tab = 'files' | 'calendar' | 'transfer' | 'guidance' | 'archive' | 'report' | 'home' | 'sessions' | 'session' | 'messages' | 'gallery' | 'manage' | 'audit' | 'profile'
+type Tab = 'files' | 'calendar' | 'transfer' | 'guidance' | 'archive' | 'report' | 'home' | 'sessions' | 'session' | 'messages' | 'gallery' | 'manage' | 'audit' | 'bugs' | 'profile'
 
 function Clock() {
   const [now, setNow] = useState(() => new Date())
@@ -100,6 +101,7 @@ function Shell() {
       {me.role === 'admin' && tab === 'gallery' && <AdminGallery />}
       {me.role === 'admin' && tab === 'manage' && <AdminManage />}
       {me.role === 'admin' && tab === 'audit' && <AdminAudit onBack={() => open('home')} />}
+      {me.role === 'admin' && tab === 'bugs' && <AdminBugReports onBack={() => open('home')} />}
       {me.role === 'counselor' && tab === 'home' && <CounselorHome onGo={t => open(t)} />}
       {(me.role === 'admin' || me.role === 'counselor') && tab === 'archive' && <ArchiveScreen />}
       {(me.role === 'counselor' || me.role === 'admin') && tab === 'guidance' && <GuidanceScreen />}
