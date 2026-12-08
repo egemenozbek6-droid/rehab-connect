@@ -174,7 +174,7 @@ type Summary = {
 }
 
 export function ImportSheet({ onClose }: { onClose: () => void }) {
-  const store = useStore() as Record<string, unknown>
+  const store = useStore() as unknown as Record<string, unknown>
   const toast = useToast()
   const [rows, setRows] = useState<ParsedRow[] | null>(null)
   const [fileName, setFileName] = useState('')
@@ -243,7 +243,6 @@ export function ImportSheet({ onClose }: { onClose: () => void }) {
           })),
       }
 
-      // Store'da yenileme fonksiyonu varsa listeyi güncelle
       const reload = (store.refresh ?? store.loadAll ?? store.reload ?? store.init) as (() => Promise<void>) | undefined
       if (typeof reload === 'function') {
         await reload().catch(() => {})
