@@ -1,10 +1,13 @@
+import { useState } from 'react'
 import { isPhoneAccount, loginName } from '../lib/phoneLogin'
 import { useStore } from '../store'
 import { Avatar, Header, roleName } from '../components/ui'
 import { InstallHelp, PasswordCard, TextSizeCard } from './ProfileExtras'
+import { BugReportSheet } from '../components/BugReport'
 
 export function ProfileScreen() {
   const { me, students, logout } = useStore()
+  const [reportOpen, setReportOpen] = useState(false)
   if (!me) return null
 
   const subtitle = me.role === 'parent'
@@ -32,12 +35,20 @@ export function ProfileScreen() {
           <div className="list-item"><span>🔑 Rol</span><span className="muted-right">{roleName(me.role)}</span></div>
         </div>
 
+        <div className="card">
+          <div className="card-title">🐛 Sorun bildir</div>
+          <div className="card-sub">Uygulamada bir hata veya eksiklik fark ettiyseniz yöneticilere doğrudan iletin.</div>
+          <button className="btn btn-outline" style={{ marginTop: 10 }} onClick={() => setReportOpen(true)}>Sorun bildir</button>
+        </div>
+
         <PasswordCard />
         <TextSizeCard />
         <InstallHelp />
 
         <button className="btn btn-outline" style={{ color: '#dc2626', borderColor: '#dc2626', marginTop: 8 }} onClick={() => void logout()}>Çıkış yap</button>
       </div>
+
+      {reportOpen && <BugReportSheet defaultScreen="Profil" onClose={() => setReportOpen(false)} />}
     </>
   )
 }
