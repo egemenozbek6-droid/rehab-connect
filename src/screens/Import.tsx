@@ -1,20 +1,58 @@
 import { useState } from 'react'
-import { useStore, type RosterResult, type RosterRow } from '../store'
+import { useStore } from '../store'
 import { Sheet } from '../components/ui'
 import { downloadBlob } from '../lib/media'
 import { useToast } from '../lib/toastContext'
+import { readXlsx } from '../lib/xlsx'
+import { invokeAccount } from '../lib/accountApi'
 
-const TEMPLATE = ['Öğrenci Adı;Yaş;Veli Adı;Veli E-posta;Veli Telefon;Öğretmen E-posta;İkinci Öğretmen E-posta;Tür (resmi/özel)', 'Ali Demir;7;Ayşe Demir;ayse.demir@mail.com;0541 100 00 01;ogretmen@rehab.com;mehmet.kaya@rehab.com;resmi', 'Zeynep Kara;5;Fatma Kara;fatma.kara@mail.com;;mehmet.kaya@rehab.com;;özel'].join('\r\n')
+const TEMPLATE = [
+  'Öğrenci Adı;Yaş;Veli Adı;Veli Telefon;Veli E-posta;Öğretmen;İkinci Öğretmen;Tür (resmi/özel)',
+  'Ali Demir;7;Ayşe Demir;0541 100 00 01;ayse.demir@mail.com;ogretmen@rehab.com;Mehmet Kaya;resmi',
+  'Zeynep Kara;5;Fatma Kara;0542 200 00 02;;Mehmet Kaya;;özel',
+].join('\r\n')
 
-const norm = (t: string) => t.replace(/İ/g, 'i').replace(/ı/g, 'i').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '')
-const ALIASES: Record<keyof RosterRow, string[]> = {
+type ParsedRow = {
+  line: number
+  studentName: string
+  age: string
+  parentName: string
+  parentEmail: string
+  parentPhone: string
+  teacher: string
+  teacher2: string
+  kind: string
+}
+
+type BulkStudent = { line: number; name: string; age: string; kind: string; teacher: string; teacher2?: string }
+type BulkFamily = { name: string; phone: string; email: string; students: BulkStudent[] }
+type BulkResult = {
+  name: string
+  username: string
+  password?: string
+  newParent: boolean
+  created: string[]
+  skipped: string[]
+  errors: string[]
+}
+
+const norm = (t: string) =>
+  t
+    .replace(/İ/g, 'i')
+    .replace(/ı/g, 'i')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]/g, '')
+
+const ALIASES: Record<Exclude<keyof ParsedRow, 'line'>, string[]> = {
   studentName: ['ogrenciadi', 'ogrenci', 'ogrenciadsoyad', 'ogrencisoyadi'],
   age: ['yas'],
   parentName: ['veliadi', 'veli', 'veliadsoyad'],
-  parentEmail: ['velieposta', 'veliepostasi', 'veliemail', 'velimail'],
-  parentPhone: ['velitelefon', 'velitel', 'telefon'],
-  teacherEmail: ['ogretmeneposta', 'ogretmenepostasi', 'ogretmenemail'],
-  secondTeacherEmail: ['ikinciogretmeneposta', 'ikinciogretmenemail', '2ogretmeneposta'],
+  parentEmail: ['velieposta', 'veliepostasi', 'veliemail', 'velimail', 'eposta'],
+  parentPhone: ['velitelefon', 'velitel', 'telefon', 'tel'],
+  teacher: ['ogretmen', 'ogretmenadi', 'ogretmeneposta', 'ogretmenepostasi', 'ogretmenemail'],
+  teacher2: ['ikinciogretmen', 'ikinciogretmenadi', 'ikinciogretmeneposta', 'ikinciogretmenemail', '2ogretmen', '2ogretmeneposta'],
   kind: ['tur', 'turresmiozel', 'ogrencituru'],
 }
 
@@ -30,13 +68,19 @@ export function parseCsv(text: string): string[][] {
   for (let i = 0; i < src.length; i++) {
     const c = src[i]
     if (quoted) {
-      if (c === '"' && src[i + 1] === '"') { cell += '"'; i++ } else if (c === '"') quoted = false
+      if (c === '"' && src[i + 1] === '"') {
+        cell += '"'
+        i++
+      } else if (c === '"') quoted = false
       else cell += c
     } else if (c === '"') quoted = true
-    else if (c === delimiter) { row.push(cell); cell = '' }
-    else if (c === '\n' || c === '\r') {
+    else if (c === delimiter) {
+      row.push(cell)
+      cell = ''
+    } else if (c === '\n' || c === '\r') {
       if (c === '\r' && src[i + 1] === '\n') i++
-      row.push(cell); cell = ''
+      row.push(cell)
+      cell = ''
       if (row.some(x => x.trim())) rows.push(row)
       row = []
     } else cell += c
@@ -46,25 +90,69 @@ export function parseCsv(text: string): string[][] {
   return rows
 }
 
-export function rowsToRoster(table: string[][]): { rows: RosterRow[]; missing: string[] } {
+function tableToRows(table: string[][]): { rows: ParsedRow[]; missing: string[] } {
   const header = (table[0] ?? []).map(norm)
-  const idx = (key: keyof RosterRow) => header.findIndex(h => ALIASES[key].includes(h))
-  const cols = Object.fromEntries((Object.keys(ALIASES) as (keyof RosterRow)[]).map(k => [k, idx(k)])) as Record<keyof RosterRow, number>
-  const required: (keyof RosterRow)[] = ['studentName', 'age', 'parentName', 'parentEmail', 'teacherEmail']
-  const labels: Record<string, string> = { studentName: 'Öğrenci Adı', age: 'Yaş', parentName: 'Veli Adı', parentEmail: 'Veli E-posta', teacherEmail: 'Öğretmen E-posta' }
+  const keys = Object.keys(ALIASES) as Exclude<keyof ParsedRow, 'line'>[]
+  const cols = Object.fromEntries(keys.map(k => [k, header.findIndex(h => ALIASES[k].includes(h))])) as Record<
+    Exclude<keyof ParsedRow, 'line'>,
+    number
+  >
+
+  const required: Exclude<keyof ParsedRow, 'line'>[] = ['studentName', 'age', 'parentName', 'teacher']
+  const labels: Record<string, string> = {
+    studentName: 'Öğrenci Adı',
+    age: 'Yaş',
+    parentName: 'Veli Adı',
+    teacher: 'Öğretmen',
+  }
   const missing = required.filter(k => cols[k] < 0).map(k => labels[k])
-  const get = (r: string[], k: keyof RosterRow) => (cols[k] >= 0 ? (r[cols[k]] ?? '').trim() : '')
-  const rows: RosterRow[] = table.slice(1).map(r => ({
-    studentName: get(r, 'studentName'),
-    age: Number(get(r, 'age')),
-    parentName: get(r, 'parentName'),
-    parentEmail: get(r, 'parentEmail'),
-    parentPhone: get(r, 'parentPhone'),
-    teacherEmail: get(r, 'teacherEmail'),
-    secondTeacherEmail: get(r, 'secondTeacherEmail'),
-    kind: /^(o|ö|p)/i.test(get(r, 'kind').replace(/İ/g, 'i')) && /(zel|private)/i.test(get(r, 'kind')) ? 'private' : 'official',
-  }))
+  if (cols.parentPhone < 0 && cols.parentEmail < 0) {
+    missing.push('Veli Telefon veya Veli E-posta')
+  }
+
+  const get = (r: string[], k: Exclude<keyof ParsedRow, 'line'>) => (cols[k] >= 0 ? (r[cols[k]] ?? '').trim() : '')
+  const rows: ParsedRow[] = []
+  table.slice(1).forEach((r, idx) => {
+    if (!r.some(c => c?.trim())) return
+    rows.push({
+      line: idx + 2,
+      studentName: get(r, 'studentName'),
+      age: get(r, 'age'),
+      parentName: get(r, 'parentName'),
+      parentEmail: get(r, 'parentEmail'),
+      parentPhone: get(r, 'parentPhone'),
+      teacher: get(r, 'teacher'),
+      teacher2: get(r, 'teacher2'),
+      kind: get(r, 'kind'),
+    })
+  })
   return { rows, missing }
+}
+
+/** Aynı veliye ait kardeş satırlarını tek aile altında gruplar. */
+function groupByFamily(rows: ParsedRow[]): BulkFamily[] {
+  const map = new Map<string, BulkFamily>()
+  rows.forEach((r, i) => {
+    const email = r.parentEmail.trim().toLowerCase()
+    const digits = r.parentPhone.replace(/\D/g, '').slice(-10)
+    const key = email ? `e:${email}` : digits.length >= 10 ? `p:${digits}` : `row:${i}`
+    let fam = map.get(key)
+    if (!fam) {
+      fam = { name: r.parentName.trim(), phone: r.parentPhone.trim(), email, students: [] }
+      map.set(key, fam)
+    } else if (!fam.name && r.parentName.trim()) {
+      fam.name = r.parentName.trim()
+    }
+    fam.students.push({
+      line: r.line,
+      name: r.studentName.trim(),
+      age: r.age.trim(),
+      kind: r.kind.trim(),
+      teacher: r.teacher.trim(),
+      ...(r.teacher2.trim() ? { teacher2: r.teacher2.trim() } : {}),
+    })
+  })
+  return Array.from(map.values())
 }
 
 async function readText(file: File): Promise<string> {
@@ -73,51 +161,187 @@ async function readText(file: File): Promise<string> {
   return utf8.includes('\uFFFD') ? new TextDecoder('windows-1254').decode(buffer) : utf8
 }
 
+function escapeHtml(s: string) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+}
+
+type Summary = {
+  students: number
+  parents: number
+  skipped: number
+  errors: string[]
+  credentials: { parent: string; username: string; password: string; students: string }[]
+}
+
 export function ImportSheet({ onClose }: { onClose: () => void }) {
-  const { importRoster } = useStore()
+  const store = useStore() as Record<string, unknown>
   const toast = useToast()
-  const [rows, setRows] = useState<RosterRow[] | null>(null)
+  const [rows, setRows] = useState<ParsedRow[] | null>(null)
+  const [fileName, setFileName] = useState('')
   const [problem, setProblem] = useState('')
   const [busy, setBusy] = useState(false)
-  const [result, setResult] = useState<RosterResult | null>(null)
+  const [progress, setProgress] = useState('')
+  const [result, setResult] = useState<Summary | null>(null)
 
   const load = async (file: File | undefined) => {
     if (!file) return
-    setProblem(''); setRows(null); setResult(null)
+    setProblem('')
+    setRows(null)
+    setResult(null)
+    setFileName(file.name)
     try {
-      const { rows: parsed, missing } = rowsToRoster(parseCsv(await readText(file)))
-      if (missing.length) { setProblem(`Eksik sütun: ${missing.join(', ')}. Şablonu indirip başlıkları aynen kullanın.`); return }
-      if (parsed.length === 0) { setProblem('Dosyada satır bulunamadı.'); return }
+      const lower = file.name.toLowerCase()
+      const table = lower.endsWith('.xlsx') ? await readXlsx(file) : parseCsv(await readText(file))
+      const { rows: parsed, missing } = tableToRows(table)
+      if (missing.length) {
+        setProblem(`Eksik sütun: ${missing.join(', ')}. Şablonu indirip başlıkları aynen kullanın.`)
+        return
+      }
+      if (parsed.length === 0) {
+        setProblem('Dosyada veri satırı bulunamadı.')
+        return
+      }
       setRows(parsed)
-    } catch { setProblem('Dosya okunamadı. Excel\'de "CSV UTF-8" olarak kaydedin.') }
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : 'Dosya okunamadı. Geçerli bir .xlsx veya CSV dosyası seçin.')
+    }
   }
 
   const run = async () => {
     if (!rows) return
     setBusy(true)
-    try { setResult(await importRoster(rows)) } catch (e) { toast(e instanceof Error ? e.message : 'Yükleme başarısız.', 'error') } finally { setBusy(false) }
+    setProgress('')
+    try {
+      const families = groupByFamily(rows)
+      const allResults: BulkResult[] = []
+      const CHUNK = 25
+
+      for (let i = 0; i < families.length; i += CHUNK) {
+        const batch = families.slice(i, i + CHUNK)
+        if (families.length > CHUNK) {
+          setProgress(`(${Math.min(i + CHUNK, families.length)}/${families.length} aile)`)
+        }
+        const res = await invokeAccount<{ ok: boolean; results: BulkResult[] }>({
+          action: 'bulkCreate',
+          families: batch,
+        })
+        allResults.push(...(res.results ?? []))
+      }
+
+      const summary: Summary = {
+        students: allResults.reduce((n, r) => n + r.created.length, 0),
+        parents: allResults.filter(r => r.newParent).length,
+        skipped: allResults.reduce((n, r) => n + r.skipped.length, 0),
+        errors: allResults.flatMap(r => r.errors.map(err => (r.name ? `${r.name}: ${err}` : err))),
+        credentials: allResults
+          .filter(r => r.newParent && r.password)
+          .map(r => ({
+            parent: r.name,
+            username: r.username,
+            password: r.password!,
+            students: r.created.join(', '),
+          })),
+      }
+
+      // Store'da yenileme fonksiyonu varsa listeyi güncelle
+      const reload = (store.refresh ?? store.loadAll ?? store.reload ?? store.init) as (() => Promise<void>) | undefined
+      if (typeof reload === 'function') {
+        await reload().catch(() => {})
+      }
+
+      setResult(summary)
+      toast(`${summary.students} öğrenci, ${summary.parents} yeni veli eklendi.`)
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Yükleme başarısız.', 'error')
+    } finally {
+      setBusy(false)
+      setProgress('')
+    }
   }
 
   const downloadCredentials = () => {
     if (!result) return
-    const lines = ['Veli;E-posta;Geçici şifre', ...result.credentials.map(c => `${c.parent};${c.email};${c.password}`)]
+    const lines = [
+      'Veli;Öğrenci;Kullanıcı Adı (Telefon/E-posta);Geçici Şifre',
+      ...result.credentials.map(c => `${c.parent};${c.students};${c.username};${c.password}`),
+    ]
     downloadBlob(new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }), 'veli-giris-bilgileri.csv')
   }
+
+  const printCards = () => {
+    if (!result?.credentials.length) return
+    const w = window.open('', '_blank', 'width=820,height=900')
+    if (!w) {
+      toast('Açılır pencere engellendi; tarayıcı izni verin veya CSV indirin.', 'error')
+      return
+    }
+    const cards = result.credentials
+      .map(
+        c => `
+      <div class="card">
+        <div class="title">Veli Giriş Bilgileri</div>
+        <div><strong>Veli:</strong> ${escapeHtml(c.parent)}</div>
+        <div><strong>Öğrenci:</strong> ${escapeHtml(c.students)}</div>
+        <div class="cred">Kullanıcı adı: <strong>${escapeHtml(c.username)}</strong></div>
+        <div class="cred">Geçici şifre: <strong>${escapeHtml(c.password)}</strong></div>
+        <div class="note">İlk girişte şifrenizi değiştirmeniz önerilir.</div>
+      </div>`
+      )
+      .join('')
+    w.document.write(`<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Veli Giriş Kartları</title>
+      <style>
+        body{font-family:system-ui,-apple-system,sans-serif;padding:20px;color:#111}
+        .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+        .card{border:1px solid #cbd5e1;border-radius:10px;padding:14px;break-inside:avoid}
+        .title{font-weight:700;font-size:15px;margin-bottom:8px;color:#1e3a8a}
+        .cred{margin-top:6px;font-size:15px}
+        .note{margin-top:8px;font-size:12px;color:#64748b}
+        @media print{body{padding:0}}
+      </style></head><body><div class="grid">${cards}</div><script>window.onload=()=>window.print()</script></body></html>`)
+    w.document.close()
+  }
+
+  const familyCount = rows ? groupByFamily(rows).length : 0
 
   return (
     <Sheet title="Toplu öğrenci yükleme" onClose={onClose}>
       {!result && (
         <>
-          <p className="card-sub" style={{ marginBottom: 10 }}>Excel'de listeyi hazırlayıp <strong>CSV</strong> olarak kaydedin. Öğretmenler önce Yönetim'den eklenmiş olmalı; öğretmen e-postasıyla eşleştirilir. Yeni veliler için otomatik şifre üretilir.</p>
-          <button className="btn btn-outline btn-sm" onClick={() => downloadBlob(new Blob(['\uFEFF' + TEMPLATE], { type: 'text/csv;charset=utf-8' }), 'ogrenci-sablonu.csv')}>⬇️ Örnek şablonu indir</button>
+          <p className="card-sub" style={{ marginBottom: 10 }}>
+            Excel (<strong>.xlsx</strong>) veya <strong>CSV</strong> dosyanızı seçin. Veli için <strong>telefon</strong> veya{' '}
+            <strong>e-posta</strong> yeterlidir; aynı veliye ait kardeşler otomatik birleştirilir. Öğretmenler ad veya e-posta
+            ile eşleşir.
+          </p>
+          <button
+            className="btn btn-outline btn-sm"
+            onClick={() => downloadBlob(new Blob(['\uFEFF' + TEMPLATE], { type: 'text/csv;charset=utf-8' }), 'ogrenci-sablonu.csv')}
+          >
+            ⬇️ Örnek şablonu indir
+          </button>
           <div className="import-drop" style={{ marginTop: 10 }}>
-            <input type="file" accept=".csv,text/csv" onChange={e => { void load(e.target.files?.[0]); e.target.value = '' }} />
+            <input
+              type="file"
+              accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
+              onChange={e => {
+                void load(e.target.files?.[0])
+                e.target.value = ''
+              }}
+            />
           </div>
-          {problem && <p className="form-warning" role="alert">{problem}</p>}
+          {problem && (
+            <p className="form-warning" role="alert">
+              {problem}
+            </p>
+          )}
           {rows && (
             <>
-              <p className="card-sub"><strong>{rows.length}</strong> satır okundu. İlk satır: {rows[0].studentName} · {rows[0].parentName}</p>
-              <button className="btn btn-primary" disabled={busy} onClick={run}>{busy ? 'Yükleniyor…' : `${rows.length} satırı yükle`}</button>
+              <p className="card-sub" style={{ marginTop: 8 }}>
+                <strong>{fileName}</strong>: <strong>{rows.length}</strong> öğrenci ({familyCount} veli) okundu. İlk satır:{' '}
+                {rows[0].studentName} · {rows[0].parentName}
+              </p>
+              <button className="btn btn-primary" disabled={busy} onClick={run}>
+                {busy ? `Yükleniyor… ${progress}` : `${rows.length} öğrenciyi sisteme yükle`}
+              </button>
             </>
           )}
         </>
@@ -125,18 +349,42 @@ export function ImportSheet({ onClose }: { onClose: () => void }) {
       {result && (
         <>
           <div className="tiles" style={{ marginTop: 4 }}>
-            <div className="tile tile-b"><span>Öğrenci eklendi</span><strong>{result.students}</strong></div>
-            <div className="tile tile-c"><span>Yeni veli</span><strong>{result.parents}</strong></div>
+            <div className="tile tile-b">
+              <span>Öğrenci eklendi</span>
+              <strong>{result.students}</strong>
+            </div>
+            <div className="tile tile-c">
+              <span>Yeni veli</span>
+              <strong>{result.parents}</strong>
+            </div>
           </div>
           {result.skipped > 0 && <p className="card-sub">{result.skipped} öğrenci zaten kayıtlı olduğu için atlandı.</p>}
-          {result.errors.length > 0 && <div className="import-errors"><strong>{result.errors.length} satır yüklenemedi:</strong>{result.errors.slice(0, 30).map(e => <div key={e}>{e}</div>)}</div>}
+          {result.errors.length > 0 && (
+            <div className="import-errors">
+              <strong>{result.errors.length} hata / uyarı:</strong>
+              {result.errors.slice(0, 30).map((e, i) => (
+                <div key={i}>{e}</div>
+              ))}
+            </div>
+          )}
           {result.credentials.length > 0 && (
             <>
-              <p className="form-warning">Veli şifreleri yalnızca şimdi görünür; sonradan geri okunamaz. Listeyi indirip velilere iletin.</p>
-              <button className="btn btn-primary" onClick={downloadCredentials}>⬇️ Veli giriş bilgilerini indir</button>
+              <p className="form-warning">
+                Veli şifreleri yalnızca şimdi görünür; sonradan geri okunamaz. Listeyi indirin veya kart olarak yazdırın.
+              </p>
+              <div className="btn-row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                <button className="btn btn-primary" onClick={downloadCredentials}>
+                  ⬇️ Veli giriş bilgilerini indir (CSV)
+                </button>
+                <button className="btn btn-outline" onClick={printCards}>
+                  🖨️ Giriş kartlarını yazdır
+                </button>
+              </div>
             </>
           )}
-          <button className="btn btn-outline" style={{ marginTop: 8 }} onClick={onClose}>Kapat</button>
+          <button className="btn btn-outline" style={{ marginTop: 8 }} onClick={onClose}>
+            Kapat
+          </button>
         </>
       )}
     </Sheet>
