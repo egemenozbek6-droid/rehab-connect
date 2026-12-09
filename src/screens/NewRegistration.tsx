@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { useToast } from '../lib/toastContext'
 import { Header, Segmented } from '../components/ui'
 import { APP_NAME } from '../lib/brand'
+import { ImportSheet } from './Import'
 
 type Result = { who: string; student?: string; username: string; password: string; staff?: boolean }
 type Mode = 'new' | 'sibling' | 'staff'
@@ -21,6 +22,7 @@ async function call(body: Record<string, unknown>) {
 
 export function RegistrationScreen({ onBack }: { onBack: () => void }) {
   const { me, users, reloadAll } = useStore()
+  const [importing, setImporting] = useState(false)
   const toast = useToast()
   const [mode, setMode] = useState<Mode>('new')
   const [busy, setBusy] = useState(false)
@@ -82,6 +84,7 @@ export function RegistrationScreen({ onBack }: { onBack: () => void }) {
     <>
       <Header title="Yeni Kayıt" role={me.role} onBack={onBack} />
       <div className="content">
+        <button className="btn btn-outline" style={{ marginBottom: 12 }} onClick={() => setImporting(true)}>📥 Excel'den toplu yükle (çok sayıda aile)</button>
         <Segmented value={mode} onChange={setMode} options={[{ value: 'new', label: 'Yeni veli + öğrenci' }, { value: 'sibling', label: 'Kayıtlı veliye öğrenci' }, ...(isAdmin ? [{ value: 'staff' as const, label: 'Personel' }] : [])]} />
         {mode === 'new' && (
           <div className="card">
@@ -121,6 +124,7 @@ export function RegistrationScreen({ onBack }: { onBack: () => void }) {
         )}
         <button className="btn btn-primary" disabled={busy || !ready} onClick={submit}>{busy ? 'Kaydediliyor…' : mode === 'sibling' ? 'Öğrenciyi ekle' : 'Kaydet ve giriş bilgilerini oluştur'}</button>
       </div>
+      {importing && <ImportSheet onClose={() => setImporting(false)} />}
     </>
   )
 }

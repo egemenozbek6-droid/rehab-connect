@@ -4,8 +4,8 @@ import { MONTHLY_SESSION_LIMIT, currentMonthKey, monthKeyOf, ymd } from '../lib/
 
 function Block({ icon, title, items, empty }: { icon: string; title: string; items: string[]; empty: string }) {
   return (
-    <details className="card">
-      <summary className="card-title">{icon} {title} <span className={'badge ' + (items.length ? 'badge-orange' : 'badge-green')}>{items.length}</span></summary>
+    <details className={'card attn' + (items.length === 0 ? ' attn-empty' : '')} open={items.length > 0 && items.length <= 3}>
+      <summary className="card-title">{icon} {title} <span className={'badge ' + (items.length ? 'badge-orange' : 'badge-green')}>{items.length ? items.length : '✓'}</span></summary>
       {items.length === 0 ? <div className="card-sub">{empty}</div> : (
         <>
           {items.slice(0, 10).map((t, i) => <div key={i} className="card-sub">• {t}</div>)}
@@ -53,14 +53,19 @@ export function AttentionPanel() {
     .filter(x => !x.at || Date.now() - new Date(x.at).getTime() > 14 * 86_400_000)
     .map(x => `${x.u.name}${x.at ? ` · son giriş ${Math.floor((Date.now() - new Date(x.at).getTime()) / 86_400_000)} gün önce` : ' · hiç giriş yapmadı'}`)
 
+  // Dolu maddeler üstte; sorunsuz olanlar altta sönük ve sıkıştırılmış görünür.
+  const blocks = [
+    { icon: '📭', title: 'Bu ay hiç seansı girilmemiş', items: noSession, empty: 'Herkesin bu ay en az bir seansı var.' },
+    { icon: '⏳', title: 'Aylık hakkı dolmak üzere (resmi)', items: nearLimit, empty: 'Hakkı dolmak üzere olan yok.' },
+    { icon: '🏠', title: 'Ev çalışması sürekli yapılamıyor', items: hwIssue, empty: 'Sorunlu görünen yok.' },
+    { icon: '🚫', title: 'Devamsızlığı fazla olanlar (30 gün, 2+ kez gelmedi)', items: absent, empty: 'Devamsızlığı fazla olan yok.' },
+    { icon: '📵', title: '14 gündür giriş yapmayan veliler', items: inactive, empty: 'Tüm veliler yakın zamanda girmiş.' },
+  ].sort((a, b) => Number(b.items.length > 0) - Number(a.items.length > 0))
+
   return (
     <>
       <h3 className="section-heading">⚠️ Dikkat gerektirenler</h3>
-      <Block icon="📭" title="Bu ay hiç seansı girilmemiş" items={noSession} empty="Herkesin bu ay en az bir seansı var." />
-      <Block icon="⏳" title="Aylık hakkı dolmak üzere (resmi)" items={nearLimit} empty="Hakkı dolmak üzere olan yok." />
-      <Block icon="🏠" title="Ev çalışması sürekli yapılamıyor" items={hwIssue} empty="Sorunlu görünen yok." />
-      <Block icon="🚫" title="Devamsızlığı fazla olanlar (30 gün, 2+ kez gelmedi)" items={absent} empty="Devamsızlığı fazla olan yok." />
-      <Block icon="📵" title="14 gündür giriş yapmayan veliler" items={inactive} empty="Tüm veliler yakın zamanda girmiş." />
+      {blocks.map(b => <Block key={b.title} {...b} />)}
     </>
   )
 }

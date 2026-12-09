@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { NavCtx } from './lib/navContext'
 import './index.css'
 import './styles.css'
 import { APP_NAME } from './lib/brand'
@@ -58,7 +59,6 @@ function Shell() {
           { tab: 'sessions', icon: '📚', label: 'Çalışmalar' },
           { tab: 'messages', icon: '💬', label: 'Öğretmene Yaz', badge: unreadCount() + directUnread },
           { tab: 'calendar', icon: '📅', label: 'Randevular' },
-          { tab: 'profile', icon: '👤', label: 'Profil' },
         ]
       : me.role === 'counselor'
         ? [
@@ -67,7 +67,6 @@ function Shell() {
             { tab: 'guidance', icon: '📝', label: 'Kayıtlar' },
             { tab: 'calendar', icon: '📅', label: 'Takvim' },
             { tab: 'messages', icon: '💬', label: 'Mesajlar', badge: unreadCount() + directUnread },
-            { tab: 'profile', icon: '👤', label: 'Profil' },
           ]
       : me.role === 'teacher'
         ? [
@@ -75,7 +74,6 @@ function Shell() {
             { tab: 'session', icon: '➕', label: 'Seans Gir' },
             { tab: 'calendar', icon: '📅', label: 'Takvim' },
             { tab: 'messages', icon: '💬', label: 'Mesajlar', badge: unreadCount() + directUnread },
-            { tab: 'profile', icon: '👤', label: 'Profil' },
           ]
         : [
             { tab: 'home', icon: '🏠', label: 'Panel' },
@@ -83,11 +81,12 @@ function Shell() {
             { tab: 'archive', icon: '🧒', label: 'Öğrenciler' },
             { tab: 'manage', icon: '🛠️', label: 'Yönetim' },
             { tab: 'calendar', icon: '📅', label: 'Takvim' },
-            { tab: 'profile', icon: '👤', label: 'Profil' },
           ]
 
+  const navApi = { openProfile: () => open('profile'), goHome: () => open('home'), profileActive: tab === 'profile' }
+
   return (
-    <>
+    <NavCtx.Provider value={navApi}>
       <div className="status-bar">
         <Clock />
         <span>{APP_NAME}</span>
@@ -112,15 +111,15 @@ function Shell() {
       {tab === 'report' && me.role !== 'parent' && <ReportScreen />}
       {tab === 'profile' && <ProfileScreen />}
 
-      <nav className="bottom-nav" aria-label="Ana menü">
+      <nav className={'bottom-nav' + (nav.length >= 5 ? ' nav-5' : '')} aria-label="Ana menü">
         {nav.map(item => (
           <button key={item.tab} className={'nav-item ' + (tab === item.tab ? 'active' : '')} onClick={() => open(item.tab)} aria-current={tab === item.tab ? 'page' : undefined}>
             <span className="nav-icon">{item.icon}{item.badge ? <span className="nav-badge">{item.badge > 99 ? '99+' : item.badge}</span> : null}</span>
-            {item.label}
+            <span className="nav-label">{item.label}</span>
           </button>
         ))}
       </nav>
-    </>
+    </NavCtx.Provider>
   )
 }
 

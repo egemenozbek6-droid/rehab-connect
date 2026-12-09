@@ -174,7 +174,7 @@ type Summary = {
 }
 
 export function ImportSheet({ onClose }: { onClose: () => void }) {
-  const store = useStore() as unknown as Record<string, unknown>
+  const { reloadAll } = useStore()
   const toast = useToast()
   const [rows, setRows] = useState<ParsedRow[] | null>(null)
   const [fileName, setFileName] = useState('')
@@ -191,6 +191,7 @@ export function ImportSheet({ onClose }: { onClose: () => void }) {
     setFileName(file.name)
     try {
       const lower = file.name.toLowerCase()
+      if (lower.endsWith('.xls')) { setProblem('Eski Excel biçimi (.xls) okunamıyor. Excel\'de "Farklı Kaydet" ile "Excel Çalışma Kitabı (.xlsx)" ya da CSV olarak kaydedip yükleyin.'); return }
       const table = lower.endsWith('.xlsx') ? await readXlsx(file) : parseCsv(await readText(file))
       const { rows: parsed, missing } = tableToRows(table)
       if (missing.length) {
@@ -243,10 +244,7 @@ export function ImportSheet({ onClose }: { onClose: () => void }) {
           })),
       }
 
-      const reload = (store.reloadAll ?? store.refresh ?? store.loadAll ?? store.reload ?? store.init) as (() => Promise<void>) | undefined
-      if (typeof reload === 'function') {
-        await reload().catch(() => {})
-      }
+      await reloadAll().catch(() => undefined) // listeler (öğrenci/veli) yeni kayıtları hemen göstersin
 
       setResult(summary)
       toast(`${summary.students} öğrenci, ${summary.parents} yeni veli eklendi.`)

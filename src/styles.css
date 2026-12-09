@@ -208,7 +208,10 @@ textarea.input { resize: vertical; font-family: inherit; }
 .big-actions{display:flex;flex-direction:column;gap:12px;margin:16px 0}
 .big-btn{min-height:60px;font-size:19px;font-weight:700;border-radius:16px}
 .big-text{font-size:19px;line-height:1.5;margin:8px 0 0}
-.bottom-nav .nav-item{font-size:13px}
+.bottom-nav .nav-item{font-size:13px;min-width:0;flex:1}
+.bottom-nav.nav-5 .nav-item{font-size:12px}
+.bottom-nav .nav-item{padding-left:2px;padding-right:2px}
+.nav-label{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.25}
 .report-row{border-top:1px solid #e2e8f0;padding:10px 0;font-size:14px;line-height:1.5}
 @media print{
   .no-print,.bottom-nav,.status-bar{display:none!important}
@@ -260,3 +263,24 @@ html[data-text='xl'] .content, html[data-text='xl'] .thread, html[data-text='xl'
 .install-steps { margin: 8px 0 0 18px; font-size: 14px; line-height: 1.6; text-align: left; }
 .install-help summary { cursor: pointer; font-weight: 600; color: #475569; }
 .install-help .install-steps { color: #475569; }
+
+/* ===== Üst çubuk: profil avatarı (alt menüde yer açmak için Profil sekmesi buraya taşındı) ===== */
+.avatar-btn{flex-shrink:0;width:44px;height:44px;border-radius:50%;padding:0;display:grid;place-items:center;background:rgba(255,255,255,.18);border:2px solid rgba(255,255,255,.55);cursor:pointer}
+.avatar-btn.active{border-color:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.35)}
+.avatar-btn .avatar{pointer-events:none}
+
+/* ===== Panel: aynı düzen, biraz daha derli toplu ===== */
+.dash-hero{padding:14px 16px}
+.dash-hero h2{font-size:19px}
+.tile{padding:12px}
+.tile strong{font-size:26px}
+.quick button{min-height:76px;justify-content:center;padding:8px 2px;line-height:1.15;text-align:center;font-size:12px}
+.quick button span{font-size:20px}
+
+/* Çok dar telefonlarda (≤380px) menü yazısı bir kademe küçülür; etiket yine tek satır kalır */
+@media (max-width: 380px) { .bottom-nav .nav-item, .bottom-nav.nav-5 .nav-item { font-size: 11.5px; } }
+
+/* Dikkat gerektirenler: sorunsuz maddeler sönük ve ince */
+.attn summary{cursor:pointer}
+.attn-empty{opacity:.72;padding-top:8px;padding-bottom:8px}
+.attn-empty summary{font-size:14px}

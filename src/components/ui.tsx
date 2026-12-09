@@ -1,9 +1,22 @@
 import { APP_SHORT } from '../lib/brand'
+import { useStore } from '../store'
+import { useNav } from '../lib/navContext'
 import { useEffect, type ReactNode } from 'react'
 import type { Role } from '../types'
 
 const roleLabel: Record<Role, string> = { parent: 'Veli', teacher: 'Öğretmen', admin: 'Yönetici', counselor: 'Rehber' }
 export const roleName = (role: Role | 'system') => (role === 'system' ? 'Sistem' : roleLabel[role])
+
+function ProfileButton({ role }: { role: Role }) {
+  const { me } = useStore()
+  const { openProfile, profileActive } = useNav()
+  if (!me) return null
+  return (
+    <button className={'avatar-btn' + (profileActive ? ' active' : '')} onClick={openProfile} aria-label="Profil" aria-current={profileActive ? 'page' : undefined} title={`${me.name} · ${roleLabel[role]}`}>
+      <Avatar name={me.name} size={36} />
+    </button>
+  )
+}
 
 export function Header({ title, role, onBack }: { title: string; role: Role; onBack?: () => void }) {
   return (
@@ -19,7 +32,7 @@ export function Header({ title, role, onBack }: { title: string; role: Role; onB
         )}
         <h1>{title}</h1>
       </div>
-      <span className="role-badge">{roleLabel[role]}</span>
+      <ProfileButton role={role} />
     </div>
   )
 }

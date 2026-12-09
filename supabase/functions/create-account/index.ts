@@ -20,6 +20,109 @@ function makePassword(length = 8) {
 // Telefondan giriş adı: son 10 hane + sahte alan adı (e-postası olmayan veliler için). İstemcideki phoneLogin.ts ile aynı kural.
 const phoneToEmail = (phone: string) => `${phone.replace(/\D/g, '').slice(-10)}@veli.local`
 
+
+// ───────────── Toplu kayıt (Excel/CSV yükleme) ─────────────
+type BulkStudent = { line?: number; name?: string; age?: number | string; kind?: string; teacher?: string; teacher2?: string }
+type BulkFamily = { name?: string; phone?: string; email?: string; students?: BulkStudent[] }
+type BulkResult = { name: string; username: string; password?: string; newParent: boolean; created: string[]; skipped: string[]; errors: string[] }
+
+// Türkçe harf farkından bağımsız ad karşılaştırma ("Şahin" = "sahin")
+const nameKey = (v: string) => v.toLocaleLowerCase('tr-TR').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ı/g, 'i').replace(/[^a-z0-9]/g, '')
+const validEmail = (v: string) => /^\S+@\S+\.\S+$/.test(v)
+
+async function bulkCreateFamilies(admin: any, families: BulkFamily[]): Promise<BulkResult[]> {
+  const str = (v: unknown, max = 200) => String(v ?? '').trim().slice(0, max)
+
+  // Öğretmenler bir kez okunur: e-posta ya da ad ile eşleşir
+  const { data: teachers, error: tErr } = await admin.from('profiles').select('id, name, email').eq('role', 'teacher').eq('archived', false)
+  if (tErr) throw new Error(`Öğretmen listesi okunamadı: ${tErr.message}`)
+  const byEmail = new Map<string, string>((teachers ?? []).map((t: any) => [String(t.email).toLowerCase(), t.id as string]))
+  const byName = new Map<string, string[]>()
+  for (const t of teachers ?? []) byName.set(nameKey(t.name), [...(byName.get(nameKey(t.name)) ?? []), t.id])
+  const resolveTeacher = (raw: string): { id?: string; error?: string } => {
+    const v = raw.trim()
+    if (!v) return {}
+    if (v.includes('@')) { const id = byEmail.get(v.toLowerCase()); return id ? { id } : { error: `"${v}" e-postasıyla kayıtlı öğretmen yok` } }
+    const ids = byName.get(nameKey(v)) ?? []
+    if (ids.length === 1) return { id: ids[0] }
+    return { error: ids.length > 1 ? `"${v}" adıyla birden fazla öğretmen var; e-posta yazın` : `"${v}" adıyla öğretmen bulunamadı` }
+  }
+
+  const results: BulkResult[] = []
+  for (const f of families) {
+    const name = str(f.name, 120)
+    const email = str(f.email).toLowerCase()
+    const phone = str(f.phone, 40)
+    const digits = phone.replace(/\D/g, '')
+    const res: BulkResult = { name, username: email || digits.slice(-10), newParent: false, created: [], skipped: [], errors: [] }
+    results.push(res)
+
+    if (!name) { res.errors.push('Veli adı boş'); continue }
+    if (email && !validEmail(email)) { res.errors.push(`"${email}" geçerli bir e-posta değil`); continue }
+    if (!email && digits.length < 10) { res.errors.push('Telefon (en az 10 hane) ya da e-posta gerekli'); continue }
+    const loginEmail = email || phoneToEmail(phone)
+
+    // Öğrencileri doğrula
+    const valid: { name: string; age: number; kind: string; teacherIds: string[] }[] = []
+    for (const s of (f.students ?? []).slice(0, 10)) {
+      const label = `Satır ${s.line ?? '?'} (${str(s.name, 60) || 'adsız'})`
+      const sName = str(s.name, 120)
+      const age = Number(String(s.age ?? '').replace(',', '.'))
+      if (!sName) { res.errors.push(`${label}: öğrenci adı boş`); continue }
+      if (!Number.isFinite(age) || age < 0 || age > 30) { res.errors.push(`${label}: yaş geçersiz`); continue }
+      const t1 = resolveTeacher(str(s.teacher))
+      if (!str(s.teacher)) { res.errors.push(`${label}: öğretmen yazılmamış`); continue }
+      if (t1.error) { res.errors.push(`${label}: ${t1.error}`); continue }
+      const t2 = resolveTeacher(str(s.teacher2))
+      if (t2.error) { res.errors.push(`${label}: 2. öğretmen için ${t2.error}`); continue }
+      const kindRaw = nameKey(str(s.kind))
+      valid.push({ name: sName, age: Math.round(age), kind: kindRaw.startsWith('ozel') || kindRaw === 'private' ? 'private' : 'official', teacherIds: [...new Set([t1.id!, t2.id].filter(Boolean) as string[])] })
+    }
+    if (valid.length === 0) { res.errors.push('Eklenecek geçerli öğrenci kalmadığı için bu veli atlandı'); continue }
+
+    // Veli zaten var mı? (kardeş / yeniden yükleme: öğrenci eklenir, hesap yenilenmez)
+    const { data: existing, error: exErr } = await admin.from('profiles').select('id, role, archived').eq('email', loginEmail).maybeSingle()
+    if (exErr) { res.errors.push(`Veli aranamadı: ${exErr.message}`); continue }
+    if (existing && existing.role !== 'parent') { res.errors.push('Bu e-posta/telefon başka bir (personel) hesapta kullanılıyor'); continue }
+    if (existing?.archived) { res.errors.push('Bu veli arşivde; önce Yönetim\'den geri alın'); continue }
+
+    let parentId: string = existing?.id
+    if (!existing) {
+      const password = makePassword()
+      const { data: created, error: cErr } = await admin.auth.admin.createUser({ email: loginEmail, password, email_confirm: true })
+      if (cErr || !created?.user) { res.errors.push(cErr?.message ?? 'Hesap açılamadı'); continue }
+      const { error: pErr } = await admin.from('profiles').insert({ id: created.user.id, role: 'parent', name, email: loginEmail, phone: phone || null })
+      if (pErr) { await admin.auth.admin.deleteUser(created.user.id); res.errors.push(`Profil yazılamadı: ${pErr.message}`); continue }
+      parentId = created.user.id
+      res.newParent = true
+      res.password = password
+    }
+
+    const { data: have } = existing ? await admin.from('students').select('name').eq('parent_id', parentId) : { data: [] as any[] }
+    const haveKeys = new Set<string>((have ?? []).map((h: any) => nameKey(h.name)))
+    for (const s of valid) {
+      if (haveKeys.has(nameKey(s.name))) { res.skipped.push(s.name); continue }
+      const { data: st, error: sErr } = await admin.from('students').insert({ name: s.name, age: s.age, parent_id: parentId, kind: s.kind }).select('id').single()
+      if (sErr || !st) { res.errors.push(`${s.name}: ${sErr?.message ?? 'öğrenci eklenemedi'}`); continue }
+      const { error: lErr } = await admin.from('student_teachers').insert(s.teacherIds.map((t, i) => ({ student_id: st.id, teacher_id: t, is_primary: i === 0 })))
+      if (lErr) { await admin.from('students').delete().eq('id', st.id); res.errors.push(`${s.name}: öğretmen atanamadı (${lErr.message})`); continue }
+      haveKeys.add(nameKey(s.name))
+      res.created.push(s.name)
+    }
+
+    // Yeni açılan veliye hiç öğrenci eklenemediyse hesabı da geri al (yetim hesap kalmasın)
+    if (res.newParent && res.created.length === 0) {
+      await admin.from('students').delete().eq('parent_id', parentId)
+      await admin.from('profiles').delete().eq('id', parentId)
+      await admin.auth.admin.deleteUser(parentId)
+      res.newParent = false
+      delete res.password
+      res.errors.push('Hiçbir öğrenci eklenemediği için veli hesabı da açılmadı')
+    }
+  }
+  return results
+}
+
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
   if (req.method !== 'POST') return fail('Geçersiz istek.', 405)
@@ -126,6 +229,19 @@ Deno.serve(async req => {
       return json({ ok: true, username: email, password })
     }
 
+    if (action === 'bulkCreate') {
+      // Excel/CSV'den toplu kayıt: en fazla 25 aile / istek (istemci parça parça gönderir). Müdür ve rehber.
+      const families = Array.isArray(body.families) ? (body.families as BulkFamily[]) : []
+      if (families.length === 0) return fail('Yüklenecek aile yok.')
+      if (families.length > 25) return fail('Tek istekte en fazla 25 aile gönderilebilir.')
+      const results = await bulkCreateFamilies(admin, families)
+      const nParents = results.filter(r => r.newParent).length
+      const nStudents = results.reduce((n, r) => n + r.created.length, 0)
+      const nErrors = results.reduce((n, r) => n + r.errors.length, 0)
+      await audit(`${families.length} aile işlendi: ${nParents} yeni veli, ${nStudents} öğrenci, ${nErrors} hata`, 'Toplu yükleme')
+      return json({ ok: true, results })
+    }
+
     if (action === 'changeEmail') {
       // Giriş e-postası auth.users tablosunda durur; profil e-postasıyla birlikte değiştirilir. Yalnızca müdür.
       if (caller.role !== 'admin') return fail('E-posta değiştirme yalnızca müdür içindir.', 403)
@@ -147,98 +263,6 @@ Deno.serve(async req => {
       }
       await audit(`${target.name}: ${target.email} → ${email}`, 'E-posta değiştirildi')
       return json({ ok: true })
-    }
-
-    // Toplu yükleme (Excel/CSV): aileleri gruplar halinde açar. Müdür ve rehber kullanabilir.
-    if (action === 'bulkCreate') {
-      const families = Array.isArray(body.families) ? (body.families as Record<string, any>[]) : []
-      if (!families.length) return fail('Yüklenecek aile yok.')
-      if (families.length > 40) return fail('Tek seferde en fazla 40 aile gönderilebilir.')
-
-      // Büyük/küçük harf, Türkçe karakter ve boşluk farkını yok sayan karşılaştırma
-      const fold = (t: string) => t.toLocaleLowerCase('tr-TR').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ı/g, 'i').replace(/[^a-z0-9@.]/g, '')
-      const { data: teachers } = await admin.from('profiles').select('id, name, email').eq('role', 'teacher').eq('archived', false)
-      const byKey = new Map<string, string[]>()
-      for (const t of teachers ?? []) for (const k of [fold(t.email), fold(t.name)]) byKey.set(k, [...(byKey.get(k) ?? []), t.id])
-      const findTeacher = (value: string): { id?: string; error?: string } => {
-        const ids = [...new Set(byKey.get(fold(value)) ?? [])]
-        if (ids.length === 1) return { id: ids[0] }
-        return { error: ids.length ? `"${value}" birden fazla öğretmenle eşleşiyor (e-posta yazın)` : `"${value}" adında ya da e-postasında öğretmen yok` }
-      }
-
-      const results: Array<{ name: string; username: string; password?: string; newParent: boolean; created: string[]; skipped: string[]; errors: string[] }> = []
-      let totalStudents = 0
-      let totalParents = 0
-      for (const fam of families) {
-        const r = { name: clean(fam?.name), username: '', password: undefined as string | undefined, newParent: false, created: [] as string[], skipped: [] as string[], errors: [] as string[] }
-        results.push(r)
-        const email = clean(fam?.email).toLowerCase()
-        const phone = clean(fam?.phone)
-        const digits = phone.replace(/\D/g, '').slice(-10)
-        if (!r.name) { r.errors.push('Veli adı eksik'); continue }
-        if (email && !/^\S+@\S+\.\S+$/.test(email)) { r.errors.push(`"${email}" geçerli bir e-posta değil`); continue }
-        if (!email && digits.length < 10) { r.errors.push('Telefon (en az 10 hane) ya da e-posta gerekli'); continue }
-        const loginEmail = email || `${digits}@veli.local`
-        r.username = email || digits
-
-        // Önce öğrencileri doğrula; geçerli öğrenci yoksa hesap açma
-        const prepared: { name: string; age: number; kind: string; teacherIds: string[] }[] = []
-        for (const st of (fam?.students ?? []) as Record<string, any>[]) {
-          const label = `Satır ${st?.line ?? '?'}`
-          const name = clean(st?.name)
-          const age = Number(clean(st?.age).replace(',', '.'))
-          if (!name) { r.errors.push(`${label}: öğrenci adı eksik`); continue }
-          if (!Number.isFinite(age) || age < 0 || age > 30) { r.errors.push(`${label}: ${name} yaşı geçersiz`); continue }
-          const t1 = findTeacher(clean(st?.teacher))
-          if (!t1.id) { r.errors.push(`${label}: ${name} · ${t1.error}`); continue }
-          let t2: string | undefined
-          if (clean(st?.teacher2)) {
-            const found = findTeacher(clean(st.teacher2))
-            if (!found.id) { r.errors.push(`${label}: ${name} · ikinci öğretmen ${found.error}`); continue }
-            t2 = found.id
-          }
-          const kind = fold(clean(st?.kind))
-          prepared.push({ name, age: Math.round(age), kind: kind.startsWith('ozel') || kind === 'private' ? 'private' : 'official', teacherIds: [t1.id, ...(t2 && t2 !== t1.id ? [t2] : [])] })
-        }
-        if (!prepared.length) continue
-
-        // Veli zaten kayıtlı mı?
-        let parentId: string
-        const { data: existing } = await admin.from('profiles').select('id, role').eq('email', loginEmail).maybeSingle()
-        if (existing) {
-          if (existing.role !== 'parent') { r.errors.push(`"${loginEmail}" bir veli hesabı değil`); continue }
-          parentId = existing.id
-        } else {
-          const password = makePassword()
-          try {
-            parentId = await createUser('parent', r.name, loginEmail, phone, '', password)
-          } catch (e) { r.errors.push(e instanceof Error ? e.message : 'Hesap açılamadı'); continue }
-          r.newParent = true
-          r.password = password
-        }
-
-        const { data: have } = await admin.from('students').select('name').eq('parent_id', parentId)
-        const haveSet = new Set((have ?? []).map(x => fold(x.name)))
-        for (const st of prepared) {
-          if (haveSet.has(fold(st.name))) { r.skipped.push(st.name); continue }
-          try {
-            await addStudent(parentId, { name: st.name, age: st.age, kind: st.kind, teacherIds: st.teacherIds })
-            haveSet.add(fold(st.name))
-            r.created.push(st.name)
-          } catch (e) { r.errors.push(`${st.name}: ${e instanceof Error ? e.message : 'eklenemedi'}`) }
-        }
-        // Yeni açılan veliye hiç öğrenci eklenemediyse boş hesap bırakma
-        if (r.newParent && !r.created.length) {
-          await admin.from('profiles').delete().eq('id', parentId)
-          await admin.auth.admin.deleteUser(parentId)
-          r.newParent = false
-          r.password = undefined
-        }
-        totalStudents += r.created.length
-        if (r.newParent) totalParents += 1
-      }
-      await audit(`${totalStudents} öğrenci, ${totalParents} yeni veli`, 'Toplu yükleme yapıldı')
-      return json({ ok: true, results })
     }
 
     return fail('Bilinmeyen işlem.')
