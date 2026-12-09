@@ -656,12 +656,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
     sendMessage: async ({ studentId, text, files, channel, staffTeacherId, toTeacherId }) => {
       const user = requireMe()
-      if (channel === 'staff' && user.role !== 'admin' && user.role !== 'teacher') throw new Error('Bu yazışmaya erişim yetkiniz yok.')
+      // staff: öğretmen↔müdür veya veli↔müdür (staffTeacherId boş)
+      if (channel === 'staff' && user.role !== 'admin' && user.role !== 'teacher' && user.role !== 'parent') {
+        throw new Error('Bu yazışmaya erişim yetkiniz yok.')
+      }
       const student = latest.current.students.find(s => s.id === studentId)
       if (!canAccessStudent(user, student)) throw new Error('Bu konuşmaya erişim yetkiniz yok.')
       const body = text.trim()
       if (!body && files.length === 0) throw new Error('Mesaj veya dosya ekleyin.')
-      // Özel yazışma yalnızca müdür ile ilgili öğretmen arasındadır.
+
       let toTeacher: string | undefined
       if (channel !== 'staff') {
         if (user.role === 'teacher') toTeacher = user.id
@@ -671,11 +674,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           if (!toTeacher || !ts.includes(toTeacher)) throw new Error('Mesajın gideceği öğretmeni seçin.')
         }
       }
+
+      // staff kanalı:
+      //  - veli → peer undefined (müdür kanalı)
+      //  - öğretmen → peer = kendi id
+      //  - müdür → peer = seçilen öğretmen (öğretmen kanalı) veya undefined (veli kanalı)
       let peer: string | undefined
       if (channel === 'staff') {
-        peer = user.role === 'teacher' ? user.id : (staffTeacherId ?? student.teacherId)
-        if (!teachersOf(student).includes(peer)) throw new Error('Özel yazışma için bu öğrencinin öğretmenlerinden birini seçin.')
+        if (user.role === 'parent') {
+          peer = undefined
+        } else if (user.role === 'teacher') {
+          peer = user.id
+        } else {
+          // admin: staffTeacherId verilmişse öğretmen kanalı, yoksa veli↔müdür
+          peer = staffTeacherId
+          if (peer && !teachersOf(student).includes(peer)) {
+            throw new Error('Özel yazışma için bu öğrencinin öğretmenlerinden birini seçin.')
+          }
+        }
       }
+
       const messageId = uid('m')
       const stored = await storeMedia(files, user, studentId, { messageId })
       const message: Message = {
@@ -928,7 +946,11 @@ function filterFor<T extends { studentId: string; archived?: boolean }>(me: User
       const t = convTeacherOf(message)
       return me.role !== 'teacher' || !t || t === me.id
     }
-    // Özel kanal: veli ve rehber hiç görmez; öğretmen yalnızca kendi yazışmasını görür.
+    // staff + staffTeacherId boş → veli ↔ müdür kanalı (yalnızca ilgili veli görür)
+    if (!message.staffTeacherId) {
+      return me.role === 'parent'
+    }
+    // staff + öğretmen id → öğretmen ↔ müdür; yalnızca o öğretmen görür
     return me.role === 'teacher' && staffPeerOf(message, byId.get(item.studentId)) === me.id
   })
 }

@@ -74,9 +74,9 @@ export function BugReportSheet({
   }
 
   return (
-    <Sheet title="Sorun bildir" onClose={onClose}>
+    <Sheet title="Sorun / istek bildir" onClose={onClose}>
       <p className="card-sub" style={{ marginBottom: 10 }}>
-        Karşılaştığınız hatayı veya aksaklığı kısaca yazın; pilot sürecinde en hızlı bu şekilde çözeriz.
+        Yaşadığınız sorunu, isteğinizi veya önerinizi kısaca yazın. Yöneticiler kimliğinizi görmeden bildirimi inceler.
       </p>
       <Field label="Konu">
         <select
@@ -206,8 +206,9 @@ export function AdminBugReports({ onBack }: { onBack: () => void }) {
             </div>
 
             <div className="card-sub" style={{ marginTop: 4 }}>
-              Gönderen: <strong>{item.reporter_name}</strong> ({roleName(item.reporter_role as never)})
-              {item.screen_name ? ` · Ekran/Cihaz: ${item.screen_name}` : ''}
+              {item.reporter_role ? `Rol: ${roleName(item.reporter_role as never)}` : 'Anonim bildirim'}
+              {item.screen_name ? ` · Ekran: ${item.screen_name}` : ''}
+              {' · Kimlik gizli'}
             </div>
 
             <div className="btn-row" style={{ marginTop: 10 }}>

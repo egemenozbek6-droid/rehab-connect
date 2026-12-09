@@ -1,12 +1,15 @@
+import { useState } from 'react'
 import { isPhoneAccount, loginName } from '../lib/phoneLogin'
 import { useNav } from '../lib/navContext'
 import { useStore } from '../store'
 import { Avatar, Header, roleName } from '../components/ui'
+import { BugReportSheet } from '../components/BugReport'
 import { InstallHelp, PasswordCard, TextSizeCard } from './ProfileExtras'
 
 export function ProfileScreen() {
   const { goHome } = useNav()
   const { me, students, logout } = useStore()
+  const [bugOpen, setBugOpen] = useState(false)
   if (!me) return null
 
   const subtitle = me.role === 'parent'
@@ -16,6 +19,8 @@ export function ProfileScreen() {
       : me.role === 'counselor'
         ? me.title ?? 'Rehber Öğretmen'
         : 'Kurum Yöneticisi'
+
+  const canReport = me.role === 'parent' || me.role === 'teacher' || me.role === 'counselor'
 
   return (
     <>
@@ -38,8 +43,20 @@ export function ProfileScreen() {
         <TextSizeCard />
         <InstallHelp />
 
+        {canReport && (
+          <button
+            className="btn btn-outline"
+            style={{ marginTop: 8 }}
+            onClick={() => setBugOpen(true)}
+          >
+            🛠️ Sorun / istek bildir
+          </button>
+        )}
+
         <button className="btn btn-outline" style={{ color: '#dc2626', borderColor: '#dc2626', marginTop: 8 }} onClick={() => void logout()}>Çıkış yap</button>
       </div>
+
+      {bugOpen && <BugReportSheet defaultScreen="Profil" onClose={() => setBugOpen(false)} />}
     </>
   )
 }

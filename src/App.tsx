@@ -17,8 +17,9 @@ import { ParentHome, ParentSessions } from './screens/Parent'
 import { ReportScreen } from './screens/Report'
 import { ProfileScreen } from './screens/Profile'
 import { TeacherHome, TeacherSession } from './screens/Teacher'
+import { AdminBugReports } from './components/BugReport'
 
-type Tab = 'register' | 'files' | 'calendar' | 'transfer' | 'guidance' | 'archive' | 'report' | 'home' | 'sessions' | 'session' | 'messages' | 'gallery' | 'manage' | 'audit' | 'profile'
+type Tab = 'register' | 'files' | 'calendar' | 'transfer' | 'guidance' | 'archive' | 'report' | 'home' | 'sessions' | 'session' | 'messages' | 'gallery' | 'manage' | 'audit' | 'profile' | 'bugs'
 
 function Clock() {
   const [now, setNow] = useState(() => new Date())
@@ -100,6 +101,7 @@ function Shell() {
       {me.role === 'admin' && tab === 'gallery' && <AdminGallery />}
       {me.role === 'admin' && tab === 'manage' && <AdminManage />}
       {me.role === 'admin' && tab === 'audit' && <AdminAudit onBack={() => open('home')} />}
+      {me.role === 'admin' && tab === 'bugs' && <AdminBugReports onBack={() => open('home')} />}
       {me.role === 'counselor' && tab === 'home' && <CounselorHome onGo={t => open(t)} />}
       {(me.role === 'admin' || me.role === 'counselor') && tab === 'archive' && <ArchiveScreen onAddStudent={() => open('register')} />}
       {(me.role === 'counselor' || me.role === 'admin') && tab === 'guidance' && <GuidanceScreen />}

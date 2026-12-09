@@ -173,6 +173,8 @@ function ThreadView({ studentId, initialChannel = 'parent', onBack }: { studentI
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
   const [channel, setChannel] = useState<'parent' | 'staff'>(initialChannel)
+  // Admin: staff alt-modu — öğretmen kanalı mı yoksa veli↔müdür mü?
+  const [adminStaffMode, setAdminStaffMode] = useState<'teacher' | 'principal'>('teacher')
   const attachments = useAttachments()
   const endRef = useRef<HTMLDivElement>(null)
 
@@ -181,13 +183,25 @@ function ThreadView({ studentId, initialChannel = 'parent', onBack }: { studentI
   const [toPick, setToPick] = useState<string | null>(null)
   // Veli iki öğretmenli öğrencide hangi öğretmene yazdığını seçer.
   const toId = me?.role === 'parent' ? (toPick && teacherIds.includes(toPick) ? toPick : teacherIds[0]) : undefined
-  const multiTeacher = me?.role === 'parent' && teacherIds.length > 1
+  const multiTeacher = me?.role === 'parent' && teacherIds.length > 1 && channel === 'parent'
   // Özel yazışmada karşı taraf: öğretmen kendisi, müdür ise seçtiği öğretmen.
   const peerId = me?.role === 'teacher' ? me.id : (peerPick && teacherIds.includes(peerPick) ? peerPick : teacherIds[0])
+  const isParent = me?.role === 'parent'
+  // Veli↔müdür: channel staff + peer yok
+  const principalMode = channel === 'staff' && (isParent || (me?.role === 'admin' && adminStaffMode === 'principal'))
 
   const thread = useMemo(
-    () => messages.filter(m => m.studentId === studentId && (channel === 'staff' ? m.channel === 'staff' && staffPeerOf(m, student) === peerId : m.channel !== 'staff' && (!multiTeacher || !convTeacherOf(m) || convTeacherOf(m) === toId))),
-    [messages, studentId, channel, peerId, student, multiTeacher, toId],
+    () =>
+      messages.filter(m => {
+        if (m.studentId !== studentId) return false
+        if (channel === 'staff') {
+          if (m.channel !== 'staff') return false
+          if (principalMode) return !m.staffTeacherId
+          return !!m.staffTeacherId && staffPeerOf(m, student) === peerId
+        }
+        return m.channel !== 'staff' && (!multiTeacher || !convTeacherOf(m) || convTeacherOf(m) === toId)
+      }),
+    [messages, studentId, channel, peerId, student, multiTeacher, toId, principalMode],
   )
   const unreadInChannel = unreadCount(studentId, channel)
   const unreadParent = unreadCount(studentId, 'parent')
@@ -212,7 +226,16 @@ function ThreadView({ studentId, initialChannel = 'parent', onBack }: { studentI
     if (sending || attachments.busy) return
     setSending(true)
     try {
-      await sendMessage({ studentId, text, files: attachments.items, channel: channel === 'staff' ? 'staff' : undefined, staffTeacherId: channel === 'staff' && isAdmin ? peerId : undefined, toTeacherId: toId })
+      const useStaff = channel === 'staff'
+      await sendMessage({
+        studentId,
+        text,
+        files: attachments.items,
+        channel: useStaff ? 'staff' : undefined,
+        // Admin öğretmen kanalında peer seçer; veli↔müdür ve veli kendi yazarken staffTeacherId boş kalır
+        staffTeacherId: useStaff && isAdmin && adminStaffMode === 'teacher' ? peerId : undefined,
+        toTeacherId: !useStaff ? toId : undefined,
+      })
       setText('')
       attachments.clear()
     } catch (error) {
@@ -230,23 +253,45 @@ function ThreadView({ studentId, initialChannel = 'parent', onBack }: { studentI
         Veli: <strong>{userById(student.parentId)?.name ?? '—'}</strong> · Öğretmen: <strong>{teachersOf(student).map(id => userById(id)?.name).filter(Boolean).join(', ') || '—'}</strong>
         {isAdmin && <span className="badge badge-orange">Tüm mesajlar yönetici tarafından görülebilir</span>}
       </div>
-      {isStaff && (
+      {(isStaff || isParent) && (
         <Segmented
           value={channel}
           onChange={setChannel}
+          options={
+            isParent
+              ? [
+                  { value: 'parent', label: `👩‍🏫 Öğretmen${unreadParent > 0 ? ` (${unreadParent})` : ''}` },
+                  { value: 'staff', label: `🔒 Müdür ile${unreadStaff > 0 ? ` (${unreadStaff})` : ''}` },
+                ]
+              : [
+                  { value: 'parent', label: `👨‍👩‍👧 Veli ile${unreadParent > 0 ? ` (${unreadParent})` : ''}` },
+                  { value: 'staff', label: `🔒 Yönetim ile${unreadStaff > 0 ? ` (${unreadStaff})` : ''}` },
+                ]
+          }
+        />
+      )}
+      {isAdmin && channel === 'staff' && (
+        <Segmented
+          value={adminStaffMode}
+          onChange={setAdminStaffMode}
           options={[
-            { value: 'parent', label: `👨‍👩‍👧 Veli ile${unreadParent > 0 ? ` (${unreadParent})` : ''}` },
-            { value: 'staff', label: `🔒 Yönetim ile${unreadStaff > 0 ? ` (${unreadStaff})` : ''}` },
+            { value: 'teacher', label: 'Öğretmen ile' },
+            { value: 'principal', label: 'Veli ↔ Müdür' },
           ]}
         />
       )}
-      {isAdmin && channel === 'staff' && teacherIds.length > 1 && (
+      {isAdmin && channel === 'staff' && adminStaffMode === 'teacher' && teacherIds.length > 1 && (
         <Segmented value={peerId ?? ''} onChange={setPeerPick} options={teacherIds.map(id => ({ value: id, label: userById(id)?.name.split(' ')[0] ?? '—' }))} />
       )}
       {multiTeacher && (
         <div className="card" style={{ margin: '0 12px 8px' }}>
           <div className="card-sub" style={{ marginBottom: 6 }}>Hangi öğretmene yazıyorsunuz?</div>
           <Segmented value={toId ?? ''} onChange={setToPick} options={teacherIds.map(id => ({ value: id, label: `${userById(id)?.name.split(' ')[0] ?? ''}${userById(id)?.title ? ' · ' + userById(id)?.title : ''}` }))} />
+        </div>
+      )}
+      {isParent && channel === 'staff' && (
+        <div className="card" style={{ margin: '0 12px 8px' }}>
+          <div className="card-sub">🔒 Bu yazışmayı yalnızca siz ve müdür görür. Öğretmenler göremez.</div>
         </div>
       )}
       <div className="thread-wrap">
@@ -295,7 +340,15 @@ function ThreadView({ studentId, initialChannel = 'parent', onBack }: { studentI
                 rows={1}
                 value={text}
                 onChange={event => setText(event.target.value)}
-                placeholder={channel === 'staff' ? '🔒 Yalnızca müdür ve öğretmen görür…' : isAdmin ? 'Müdür olarak yazın…' : 'Mesajınızı yazın…'}
+                placeholder={
+                  channel === 'staff'
+                    ? (isParent || (isAdmin && adminStaffMode === 'principal')
+                        ? '🔒 Yalnızca siz ve müdür görür…'
+                        : '🔒 Yalnızca müdür ve öğretmen görür…')
+                    : isAdmin
+                      ? 'Müdür olarak yazın…'
+                      : 'Mesajınızı yazın…'
+                }
                 onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && window.matchMedia('(hover: hover)').matches) { event.preventDefault(); void send() } }}
               />
               <button className="btn btn-primary send-btn" disabled={sending || attachments.busy || (!text.trim() && attachments.items.length === 0)} onClick={send}>{sending ? '…' : 'Gönder'}</button>
