@@ -64,7 +64,7 @@ type Store = {
   appointments: Appointment[]
   addAppointment: (input: { studentId: string; teacherId: string; date: string; time: string; repeatWeeks?: number }) => Promise<void>
   setApptStatus: (id: string, status: ApptStatus) => Promise<void>
-  transferTeacher: (fromId: string, toId: string) => Promise<{ students: number; appointments: number }>
+  transferTeacher: (fromId: string, toId: string, studentIds?: string[]) => Promise<{ students: number; appointments: number }>
   profiles: StudentForm[]
   assessments: StudentForm[]
   saveProfile: (studentId: string, fields: Record<string, string>) => Promise<void>
@@ -513,17 +513,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
     },
 
-    transferTeacher: async (fromId, toId) => {
+    transferTeacher: async (fromId, toId, studentIds) => {
       const user = requireMe()
       if (user.role !== 'admin') throw new Error('Sadece yönetici öğretmen devri yapabilir.')
       const from = users.find(u => u.id === fromId && u.role === 'teacher')
       const to = users.find(u => u.id === toId && u.role === 'teacher' && !u.archived)
       if (!from || !to || fromId === toId) throw new Error('Devir için iki farklı öğretmen seçin.')
+      const selected = studentIds && studentIds.length > 0 ? new Set(studentIds) : null
       const moved: Student[] = []
       for (const s of students.filter(x => !x.archived && teachersOf(x).includes(fromId))) {
+        if (selected && !selected.has(s.id)) continue
         const all = teachersOf(s).map(id => (id === fromId ? toId : id)).filter((id, i, a) => a.indexOf(id) === i)
         moved.push({ ...s, teacherId: all[0], teacherIds: all.slice(1) })
       }
+      if (moved.length === 0) throw new Error('Aktarılacak öğrenci seçilmedi.')
       const today = ymd(new Date())
       const appts = appointmentsAll.filter(a => a.teacherId === fromId && a.status === 'planned' && a.date >= today && moved.some(m => m.id === a.studentId)).map(a => ({ ...a, teacherId: toId }))
       for (const m of moved) await idb.put('students', m)

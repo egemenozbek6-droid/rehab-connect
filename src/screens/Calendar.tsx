@@ -145,28 +145,71 @@ export function TransferScreen({ onBack }: { onBack: () => void }) {
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [confirm, setConfirm] = useState(false)
-  const moving = students.filter(s => !s.archived && from && teachersOf(s).includes(from))
+  const [picked, setPicked] = useState<string[]>([])
+  const candidates = students.filter(s => !s.archived && from && teachersOf(s).includes(from))
+  const moving = candidates.filter(s => picked.includes(s.id))
   const future = appointments.filter(a => a.teacherId === from && a.status === 'planned' && a.date >= ymd(new Date()) && moving.some(s => s.id === a.studentId))
+
+  const setFromAndReset = (id: string) => {
+    setFrom(id)
+    setConfirm(false)
+    const ids = students.filter(s => !s.archived && id && teachersOf(s).includes(id)).map(s => s.id)
+    setPicked(ids) // varsayılan: hepsi seçili; istenmeyenler kaldırılır
+  }
+
+  const toggle = (id: string) => {
+    setConfirm(false)
+    setPicked(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])
+  }
+
+  const allSelected = candidates.length > 0 && candidates.every(s => picked.includes(s.id))
+  const toggleAll = () => {
+    setConfirm(false)
+    setPicked(allSelected ? [] : candidates.map(s => s.id))
+  }
+
   const run = async () => {
     try {
-      const r = await transferTeacher(from, to)
+      const r = await transferTeacher(from, to, picked)
       toast(`Devir tamamlandı: ${r.students} öğrenci, ${r.appointments} randevu.`)
-      setFrom(''); setTo(''); setConfirm(false)
+      setFrom(''); setTo(''); setConfirm(false); setPicked([])
     } catch (e) { toast(e instanceof Error ? e.message : 'Devir yapılamadı.', 'error') }
   }
   return (
     <>
       <Header title="Öğretmen Devri" role="admin" onBack={onBack} />
       <div className="content">
-        <div className="card-sub" style={{ marginBottom: 8 }}>Öğretmen ayrıldığında ya da izne çıktığında tüm öğrencilerini tek adımda başka öğretmene aktarın. Geçmiş seanslar eski öğretmenin adıyla kalır.</div>
+        <div className="card-sub" style={{ marginBottom: 8 }}>
+          İstediğiniz öğrencileri seçip başka öğretmene aktarın. Geçmiş seanslar eski öğretmenin adıyla kalır; seçilen öğrencilerin ileri randevuları da taşınır.
+        </div>
         <label className="label" htmlFor="tf">Devreden öğretmen</label>
-        <select id="tf" className="input" value={from} onChange={e => { setFrom(e.target.value); setConfirm(false) }}><option value="">Seçin…</option>{teachers.map(t => <option key={t.id} value={t.id}>{t.name}{t.title ? ` · ${t.title}` : ''}</option>)}</select>
+        <select id="tf" className="input" value={from} onChange={e => setFromAndReset(e.target.value)}>
+          <option value="">Seçin…</option>
+          {teachers.map(t => <option key={t.id} value={t.id}>{t.name}{t.title ? ` · ${t.title}` : ''}</option>)}
+        </select>
         <label className="label" htmlFor="tt">Devralan öğretmen</label>
-        <select id="tt" className="input" value={to} onChange={e => { setTo(e.target.value); setConfirm(false) }}><option value="">Seçin…</option>{teachers.filter(t => t.id !== from).map(t => <option key={t.id} value={t.id}>{t.name}{t.title ? ` · ${t.title}` : ''}</option>)}</select>
-        {from && <div className="card"><div className="card-title">{moving.length} öğrenci, {future.length} ileri tarihli randevu aktarılacak</div>{moving.slice(0, 12).map(s => <div key={s.id} className="card-sub">• {s.name}</div>)}{moving.length > 12 && <div className="card-sub">… ve {moving.length - 12} öğrenci daha</div>}</div>}
+        <select id="tt" className="input" value={to} onChange={e => { setTo(e.target.value); setConfirm(false) }}>
+          <option value="">Seçin…</option>
+          {teachers.filter(t => t.id !== from).map(t => <option key={t.id} value={t.id}>{t.name}{t.title ? ` · ${t.title}` : ''}</option>)}
+        </select>
+        {from && (
+          <div className="card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+              <div className="card-title" style={{ margin: 0 }}>{moving.length}/{candidates.length} öğrenci seçili · {future.length} randevu</div>
+              <button type="button" className="btn btn-outline btn-sm" onClick={toggleAll}>{allSelected ? 'Hiçbiri' : 'Tümü'}</button>
+            </div>
+            {candidates.length === 0 && <div className="card-sub">Bu öğretmene atanmış aktif öğrenci yok.</div>}
+            {candidates.map(s => (
+              <label key={s.id} className="check-line" style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '6px 0' }}>
+                <input type="checkbox" checked={picked.includes(s.id)} onChange={() => toggle(s.id)} />
+                <span>{s.name}</span>
+              </label>
+            ))}
+          </div>
+        )}
         {!confirm
           ? <button className="btn btn-primary" disabled={!from || !to || moving.length === 0} onClick={() => setConfirm(true)}>Devret</button>
-          : <button className="btn btn-primary" onClick={run}>Evet, {moving.length} öğrenciyi devret</button>}
+          : <button className="btn btn-primary" onClick={() => void run()}>Evet, {moving.length} öğrenciyi devret</button>}
       </div>
     </>
   )

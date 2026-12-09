@@ -171,15 +171,20 @@ export function AdminBugReports({ onBack }: { onBack: () => void }) {
     const nextStatus = item.status === 'open' ? 'resolved' : 'open'
     setBusyId(item.id)
     try {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('bug_reports')
         .update({ status: nextStatus })
         .eq('id', item.id)
+        .select('id, status')
       if (error) throw error
+      if (!data || data.length === 0) {
+        throw new Error('Güncelleme yetkisi yok veya kayıt bulunamadı. Supabase\'te bug_reports update politikasını kontrol edin.')
+      }
       setItems(prev => prev.map(x => (x.id === item.id ? { ...x, status: nextStatus } : x)))
       toast(nextStatus === 'resolved' ? 'Çözüldü olarak işaretlendi.' : 'Tekrar açık duruma alındı.')
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Durum güncellenemedi.', 'error')
+      const msg = e instanceof Error ? e.message : 'Durum güncellenemedi.'
+      toast(msg, 'error')
     } finally {
       setBusyId(null)
     }

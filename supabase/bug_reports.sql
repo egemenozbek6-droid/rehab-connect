@@ -70,3 +70,6 @@ begin
 exception when others then
   null;
 end $$;
+
+-- Yetki: authenticated rolüne tablo erişimi (RLS yine filtreler)
+grant select, insert, update on public.bug_reports to authenticated;
