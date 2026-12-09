@@ -58,7 +58,7 @@ function Shell() {
       ? [
           { tab: 'home', icon: '🏠', label: 'Ana Sayfa' },
           { tab: 'sessions', icon: '📚', label: 'Çalışmalar' },
-          { tab: 'messages', icon: '💬', label: 'Öğretmene Yaz', badge: unreadCount() + directUnread },
+          { tab: 'messages', icon: '💬', label: 'Mesajlar', badge: unreadCount() + directUnread },
           { tab: 'calendar', icon: '📅', label: 'Randevular' },
         ]
       : me.role === 'counselor'
@@ -78,7 +78,7 @@ function Shell() {
           ]
         : [
             { tab: 'home', icon: '🏠', label: 'Panel' },
-            { tab: 'messages', icon: '💬', label: 'Konuşmalar', badge: unreadCount() + directUnread },
+            { tab: 'messages', icon: '💬', label: 'Mesajlar', badge: unreadCount() + directUnread },
             { tab: 'archive', icon: '🧒', label: 'Öğrenciler' },
             { tab: 'manage', icon: '🛠️', label: 'Yönetim' },
             { tab: 'calendar', icon: '📅', label: 'Takvim' },

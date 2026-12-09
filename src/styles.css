@@ -284,3 +284,16 @@ html[data-text='xl'] .content, html[data-text='xl'] .thread, html[data-text='xl'
 .attn summary{cursor:pointer}
 .attn-empty{opacity:.72;padding-top:8px;padding-bottom:8px}
 .attn-empty summary{font-size:14px}
+
+/* Sticky kaydet çubuğu (seans formu; alt menünün üstünde) */
+.sticky-action-bar {
+  position: sticky;
+  bottom: 72px;
+  z-index: 20;
+  padding: 10px 12px 12px;
+  background: linear-gradient(180deg, transparent, var(--bg, #f1f5f9) 30%);
+  border-top: 1px solid var(--border, #e2e8f0);
+}
+.sticky-action-bar .btn {
+  width: 100%;
+}

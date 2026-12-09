@@ -78,7 +78,7 @@ export function MessagesScreen({ focusStudentId }: { focusStudentId: string | nu
 
   return (
     <>
-      <Header title={me.role === 'admin' ? 'Tüm Konuşmalar' : 'Mesajlar'} role={me.role} />
+      <Header title="Mesajlar" role={me.role} />
       <div className="content">
         {me.role !== 'parent' && <Segmented value={view} onChange={setView} options={[{ value: 'students', label: '🧒 Öğrenci konuşmaları' }, { value: 'staff', label: `🔒 Personel${directUnread ? ` (${directUnread})` : ''}` }]} />}
         {me.role !== 'parent' && <button className="btn btn-primary" style={{ marginBottom: 12 }} onClick={() => setComposing(true)}>✏️ Yeni mesaj yaz / sohbet başlat</button>}
@@ -93,7 +93,17 @@ export function MessagesScreen({ focusStudentId }: { focusStudentId: string | nu
         {(me.role === 'admin' || me.role === 'counselor' || me.role === 'teacher') && (
           <input className="input" type="search" placeholder="Öğrenci, veli veya öğretmen ara…" value={query} onChange={event => setQuery(event.target.value)} />
         )}
-        {list.length === 0 && <Empty icon="💬" title="Konuşma bulunamadı" hint={me.role === 'parent' ? 'Öğretmeniniz yazdığında burada görünür.' : 'Yeni bir konuşma başlatmak için "Mesaj oluştur"a basın veya öğrenci adıyla arayın.'} />}
+        {list.length === 0 && (
+          <Empty
+            icon="💬"
+            title="Henüz konuşma yok"
+            hint={
+              me.role === 'parent'
+                ? 'Öğretmen veya müdür yazınca burada görünür. Siz de yeni mesaj başlatabilirsiniz.'
+                : 'Öğrenci seçerek veya arama ile konuşma başlatın.'
+            }
+          />
+        )}
         {list.slice(0, shown).map(({ student, last, unread }) => {
           const teacherNames = teachersOf(student).map(id => userById(id)?.name).filter(Boolean).join(', ') || '—'
           return (
@@ -260,12 +270,12 @@ function ThreadView({ studentId, initialChannel = 'parent', onBack }: { studentI
           options={
             isParent
               ? [
-                  { value: 'parent', label: `👩‍🏫 Öğretmen${unreadParent > 0 ? ` (${unreadParent})` : ''}` },
-                  { value: 'staff', label: `🔒 Müdür ile${unreadStaff > 0 ? ` (${unreadStaff})` : ''}` },
+                  { value: 'parent', label: `Öğretmen${unreadParent > 0 ? ` (${unreadParent})` : ''}` },
+                  { value: 'staff', label: `Müdür${unreadStaff > 0 ? ` (${unreadStaff})` : ''}` },
                 ]
               : [
-                  { value: 'parent', label: `👨‍👩‍👧 Veli ile${unreadParent > 0 ? ` (${unreadParent})` : ''}` },
-                  { value: 'staff', label: `🔒 Yönetim ile${unreadStaff > 0 ? ` (${unreadStaff})` : ''}` },
+                  { value: 'parent', label: `Veli${unreadParent > 0 ? ` (${unreadParent})` : ''}` },
+                  { value: 'staff', label: `Yönetim${unreadStaff > 0 ? ` (${unreadStaff})` : ''}` },
                 ]
           }
         />
@@ -275,8 +285,8 @@ function ThreadView({ studentId, initialChannel = 'parent', onBack }: { studentI
           value={adminStaffMode}
           onChange={setAdminStaffMode}
           options={[
-            { value: 'teacher', label: 'Öğretmen ile' },
-            { value: 'principal', label: 'Veli ↔ Müdür' },
+            { value: 'teacher', label: 'Öğretmen' },
+            { value: 'principal', label: 'Veli–müdür' },
           ]}
         />
       )}
@@ -285,18 +295,24 @@ function ThreadView({ studentId, initialChannel = 'parent', onBack }: { studentI
       )}
       {multiTeacher && (
         <div className="card" style={{ margin: '0 12px 8px' }}>
-          <div className="card-sub" style={{ marginBottom: 6 }}>Hangi öğretmene yazıyorsunuz?</div>
+          <div className="card-sub" style={{ marginBottom: 6 }}>Hangi öğretmene yazıyorsunuz? Diğer öğretmen bu yazışmayı görmez.</div>
           <Segmented value={toId ?? ''} onChange={setToPick} options={teacherIds.map(id => ({ value: id, label: `${userById(id)?.name.split(' ')[0] ?? ''}${userById(id)?.title ? ' · ' + userById(id)?.title : ''}` }))} />
         </div>
       )}
       {isParent && channel === 'staff' && (
         <div className="card" style={{ margin: '0 12px 8px' }}>
-          <div className="card-sub">🔒 Bu yazışmayı yalnızca siz ve müdür görür. Öğretmenler göremez.</div>
+          <div className="card-sub">Bu yazışmayı yalnızca siz ve müdür görür.</div>
         </div>
       )}
       <div className="thread-wrap">
         <div className="thread" aria-live="polite">
-          {thread.length === 0 && <Empty icon="💬" title="Henüz mesaj yok" hint="İlk mesajı siz yazın." />}
+          {thread.length === 0 && (
+            <Empty
+              icon="💬"
+              title="Henüz mesaj yok"
+              hint={isParent && channel === 'staff' ? 'Müdüre ilk mesajı siz yazabilirsiniz.' : 'İlk mesajı siz yazabilirsiniz.'}
+            />
+          )}
           {thread.map(message => {
             const day = fmtDay(message.createdAt)
             const showDay = day !== lastDay
@@ -343,11 +359,9 @@ function ThreadView({ studentId, initialChannel = 'parent', onBack }: { studentI
                 placeholder={
                   channel === 'staff'
                     ? (isParent || (isAdmin && adminStaffMode === 'principal')
-                        ? '🔒 Yalnızca siz ve müdür görür…'
-                        : '🔒 Yalnızca müdür ve öğretmen görür…')
-                    : isAdmin
-                      ? 'Müdür olarak yazın…'
-                      : 'Mesajınızı yazın…'
+                        ? 'Müdüre yazın…'
+                        : 'Özel mesaj…')
+                    : 'Mesaj yazın…'
                 }
                 onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && window.matchMedia('(hover: hover)').matches) { event.preventDefault(); void send() } }}
               />

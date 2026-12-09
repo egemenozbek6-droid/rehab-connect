@@ -10,8 +10,8 @@ create table if not exists public.bug_reports (
   reporter_id uuid not null references public.profiles(id),
   reporter_name text not null default '',
   reporter_role text not null default '',
-  category text not null default 'genel'
-    check (category in ('genel','giris','mesaj','seans','takvim','diger')),
+  category text not null default 'istek'
+    check (category in ('istek','genel','giris','mesaj','seans','takvim','diger')),
   screen_name text not null default '',
   description text not null check (length(trim(description)) between 1 and 4000),
   status text not null default 'open' check (status in ('open','resolved')),
@@ -59,3 +59,14 @@ end $$;
 drop trigger if exists bug_reports_touch on public.bug_reports;
 create trigger bug_reports_touch before update on public.bug_reports
   for each row execute function public.bug_reports_touch();
+
+-- Mevcut kurulumlarda 'istek' kategorisini aç (yeniden çalıştırılabilir)
+do $$
+begin
+  alter table public.bug_reports drop constraint if exists bug_reports_category_check;
+  alter table public.bug_reports
+    add constraint bug_reports_category_check
+    check (category in ('istek','genel','giris','mesaj','seans','takvim','diger'));
+exception when others then
+  null;
+end $$;

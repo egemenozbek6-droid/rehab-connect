@@ -84,8 +84,7 @@ export function AdminHome({ onAudit, onGallery, onGo }: { onAudit: () => void; o
           <button onClick={() => onGo('report')}><span>📄</span>Rapor</button>
         </div>
 
-        <div className="quick" style={{ gridTemplateColumns: 'repeat(5, 1fr)' }}>
-          <button onClick={() => onGo('messages')}><span>✏️</span>Mesaj yaz</button>
+        <div className="quick">
           <button onClick={() => onGo('calendar')}><span>📅</span>Takvim</button>
           <button onClick={() => onGo('transfer')}><span>🔁</span>Öğretmen devri</button>
           <button onClick={() => onGo('files')}><span>📋</span>Öğrenci dosyası</button>
@@ -93,7 +92,7 @@ export function AdminHome({ onAudit, onGallery, onGo }: { onAudit: () => void; o
         </div>
         <AttentionPanel />
 
-        <h3 className="section-heading">👩‍🏫 Bu ay öğretmen seans özeti</h3>
+        <h3 className="section-heading">Bu ay öğretmen seans özeti</h3>
         <div className="card activity">
           {teacherSummary.length === 0 && <p className="card-sub" style={{ padding: '8px 0' }}>Kayıtlı öğretmen yok.</p>}
           {teacherSummary.map(({ teacher, studentCount, sessionCount }) => (

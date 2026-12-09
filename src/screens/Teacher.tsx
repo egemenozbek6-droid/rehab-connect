@@ -24,7 +24,7 @@ export function TeacherHome({ onSession, onMessage, onGo }: { onSession: (studen
   const missing = mineAll.filter(s => !doneIds.has(s.id))
   return (
     <>
-      <Header title="Öğretmen Paneli" role="teacher" />
+      <Header title="Ana Sayfa" role="teacher" />
       <div className="content">
         <DashHero title={`Merhaba, ${me.name.split(' ')[0]} 👋`} subtitle={`${todayLabel()} · Bu ay ${mySessions.length} seans girdiniz`} />
         <Tiles items={[
@@ -35,21 +35,21 @@ export function TeacherHome({ onSession, onMessage, onGo }: { onSession: (studen
         ]} />
         <Quick items={[
           { icon: '➕', label: 'Seans gir', onClick: () => onGo('session') },
-          { icon: '✏️', label: 'Mesaj yaz', onClick: () => onGo('messages'), badge: unreadCount() },
+          { icon: '💬', label: 'Mesajlar', onClick: () => onGo('messages'), badge: unreadCount() },
           { icon: '📄', label: 'Rapor', onClick: () => onGo('report') },
           { icon: '📅', label: 'Takvim', onClick: () => onGo('calendar') },
-          { icon: '📋', label: 'Öğrenci bilgisi', onClick: () => onGo('files') },
+          { icon: '📋', label: 'Öğrenci dosyası', onClick: () => onGo('files') },
         ]} />
         <Announcements />
         {guidance.length > 0 && (
           <>
-            <h3 className="section-heading">📝 Rehberden notlar</h3>
+            <h3 className="section-heading">Rehberden notlar</h3>
             {guidance.slice(0, 3).map(g => <GuidanceItem key={g.id} g={g} studentName={mineAll.find(x => x.id === g.studentId)?.name} canManage={false} />)}
           </>
         )}
         {missing.length > 0 && (
           <div className="card">
-            <div className="card-title">📭 Bu ay seansı girilmemiş öğrenciler</div>
+            <div className="card-title">Bu ay seansı girilmemiş</div>
             <div className="card-sub">{missing.slice(0, 8).map(x => x.name).join(', ')}{missing.length > 8 ? ` … +${missing.length - 8}` : ''}</div>
           </div>
         )}
@@ -200,10 +200,13 @@ export function TeacherSession({ initialStudentId }: { initialStudentId: string 
           <AttachmentPicker items={attachments.items} busy={attachments.busy} errors={attachments.errors} onAdd={attachments.add} onRemove={attachments.remove} />
 
           {limitReached && <p className="form-warning" role="alert">Bu öğrenci bu ay sizin branşınızda {MONTHLY_SESSION_LIMIT} seans sınırına ulaştı.</p>}
-          <button className="btn btn-primary" style={{ marginTop: 12 }} disabled={saving || attachments.busy || picked.length === 0 || limitReached} onClick={save}>
-            {saving ? 'Kaydediliyor…' : 'Kaydet ve veliye bildir'}
-          </button>
+          <div style={{ height: 72 }} aria-hidden="true" />
         </div>
+      </div>
+      <div className="sticky-action-bar">
+        <button className="btn btn-primary" disabled={saving || attachments.busy || picked.length === 0 || limitReached} onClick={save}>
+          {saving ? 'Kaydediliyor…' : 'Kaydet ve veliye bildir'}
+        </button>
       </div>
     </>
   )

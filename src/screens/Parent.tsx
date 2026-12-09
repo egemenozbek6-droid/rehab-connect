@@ -4,6 +4,7 @@ import { useStore } from '../store'
 import { MediaStrip } from '../components/MediaViews'
 import { SessionCard } from '../components/SessionCard'
 import { Empty, Header, Segmented } from '../components/ui'
+import { teachersOf } from '../lib/access'
 import { fmtDate, currentMonthKey, monthKeyOf } from '../lib/dates'
 import { DashHero, Tiles, todayLabel } from '../components/Dash'
 import { GuidanceItem } from './Guidance'
@@ -17,9 +18,15 @@ function useChild() {
   return { children, child, setSelected }
 }
 
+function shortName(name: string) {
+  const parts = name.trim().split(/\s+/)
+  if (parts.length === 1) return parts[0]
+  return `${parts[0]} ${parts[parts.length - 1][0]}.`
+}
+
 function ChildPicker({ children, value, onChange }: { children: { id: string; name: string }[]; value: string; onChange: (id: string) => void }) {
   if (children.length < 2) return null
-  return <Segmented value={value} onChange={onChange} options={children.map(c => ({ value: c.id, label: c.name.split(' ')[0] }))} />
+  return <Segmented value={value} onChange={onChange} options={children.map(c => ({ value: c.id, label: shortName(c.name) }))} />
 }
 
 export function ParentHome({ go }: { go: (tab: 'sessions' | 'messages' | 'calendar') => void }) {
@@ -30,8 +37,10 @@ export function ParentHome({ go }: { go: (tab: 'sessions' | 'messages' | 'calend
   if (!child) {
     return (
       <>
-        <Header title={`Merhaba, ${me.name.split(' ')[0]}`} role="parent" />
-        <div className="content"><Empty icon="🧒" title="Çocuğunuz henüz tanımlanmadı" hint="Kurum yönetimi çocuğunuzu hesabınıza bağladığında burada görünür." /></div>
+        <Header title="Ana Sayfa" role="parent" />
+        <div className="content">
+          <Empty icon="🧒" title="Çocuğunuz henüz tanımlanmadı" hint="Kurum yönetimi çocuğunuzu hesabınıza bağladığında burada görünür." />
+        </div>
       </>
     )
   }
@@ -40,14 +49,17 @@ export function ParentHome({ go }: { go: (tab: 'sessions' | 'messages' | 'calend
   const latest = childSessions[0]
   const childMedia = media.filter(m => m.studentId === child.id).slice(0, 8)
   const unread = unreadCount(child.id)
+  const unreadParent = unreadCount(child.id, 'parent')
+  const unreadStaff = unreadCount(child.id, 'staff')
   const monthSessions = childSessions.filter(x => monthKeyOf(x.createdAt) === currentMonthKey())
   const withHw = childSessions.filter(x => x.homework)
   const hwDone = withHw.filter(x => x.homeworkStatus === 'done').length
   const childNotes = guidance.filter(g => g.studentId === child.id)
+  const teacherNames = teachersOf(child).map(id => userById(id)?.name).filter(Boolean).join(', ') || '—'
 
   return (
     <>
-      <Header title={`Merhaba, ${me.name.split(' ')[0]}`} role="parent" />
+      <Header title="Ana Sayfa" role="parent" />
       <div className="content">
         <DashHero title={`Merhaba, ${me.name.split(' ')[0]} 👋`} subtitle={`${todayLabel()} · ${child.name}`} />
         <Tiles items={[
@@ -59,10 +71,20 @@ export function ParentHome({ go }: { go: (tab: 'sessions' | 'messages' | 'calend
         <Announcements />
         <ChildPicker children={children} value={child.id} onChange={setSelected} />
         <UpcomingAppointments studentId={child.id} onAll={() => go('calendar')} />
+
         <div className="card">
           <div className="card-title">{child.name}</div>
-          <div className="card-sub">Öğretmeni: {userById(child.teacherId)?.name ?? '—'}</div>
+          <div className="card-sub">Öğretmen{teachersOf(child).length > 1 ? 'leri' : 'i'}: {teacherNames}</div>
           <div className="card-sub">Son ders: {latest ? fmtDate(latest.createdAt) : 'henüz yok'}</div>
+          {unread > 0 && (
+            <div className="card-sub" style={{ marginTop: 6, color: 'var(--primary, #2563eb)', fontWeight: 600 }}>
+              {unreadParent > 0 && unreadStaff > 0
+                ? `${unreadParent} öğretmen, ${unreadStaff} müdür mesajı`
+                : unreadStaff > 0
+                  ? `${unreadStaff} yeni müdür mesajı`
+                  : `${unreadParent} yeni öğretmen mesajı`}
+            </div>
+          )}
         </div>
 
         {latest?.homework && (
@@ -77,13 +99,15 @@ export function ParentHome({ go }: { go: (tab: 'sessions' | 'messages' | 'calend
         )}
 
         <div className="big-actions">
-          <button className="btn btn-primary big-btn" onClick={() => go('messages')}>💬 Öğretmene yaz{unread > 0 ? ` (${unread} yeni)` : ''}</button>
+          <button className="btn btn-primary big-btn" onClick={() => go('messages')}>
+            💬 Mesajlar{unread > 0 ? ` (${unread} yeni)` : ''}
+          </button>
           <button className="btn btn-outline big-btn" onClick={() => go('sessions')}>📚 Derslerimiz</button>
         </div>
 
         {childNotes.length > 0 && (
           <>
-            <h3 className="section-heading">📝 Rehber öğretmenden notlar</h3>
+            <h3 className="section-heading">Rehber notları</h3>
             {childNotes.slice(0, 3).map(g => <GuidanceItem key={g.id} g={g} canManage={false} />)}
           </>
         )}
@@ -102,14 +126,32 @@ export function ParentHome({ go }: { go: (tab: 'sessions' | 'messages' | 'calend
 export function ParentSessions() {
   const { sessions, media, userById } = useStore()
   const { children, child, setSelected } = useChild()
+  const [scope, setScope] = useState<'month' | 'all'>('month')
   if (!child) return null
-  const list = sessions.filter(s => s.studentId === child.id)
+
+  const all = sessions.filter(s => s.studentId === child.id)
+  const list = scope === 'month' ? all.filter(s => monthKeyOf(s.createdAt) === currentMonthKey()) : all
+
   return (
     <>
       <Header title="Çalışmalar" role="parent" />
       <div className="content">
         <ChildPicker children={children} value={child.id} onChange={setSelected} />
-        {list.length === 0 && <Empty icon="📚" title="Henüz kayıt yok" hint="Öğretmen ders girdiğinde burada görünür." />}
+        <Segmented
+          value={scope}
+          onChange={setScope}
+          options={[
+            { value: 'month', label: 'Bu ay' },
+            { value: 'all', label: 'Tümü' },
+          ]}
+        />
+        {list.length === 0 && (
+          <Empty
+            icon="📚"
+            title={scope === 'month' ? 'Bu ay henüz ders yok' : 'Henüz ders kaydı yok'}
+            hint="Öğretmen seans girdikçe burada görünür."
+          />
+        )}
         {list.map(session => (
           <SessionCard key={session.id} session={session} teacherName={userById(session.teacherId)?.name ?? '—'} media={media.filter(m => m.sessionId === session.id)} />
         ))}

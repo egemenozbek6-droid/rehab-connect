@@ -32,6 +32,7 @@ export function ReportScreen() {
       <div className="no-print"><Header title="Aylık Rapor" role={me?.role ?? 'teacher'} /></div>
       <div className="content report">
         <div className="no-print">
+          <button className="btn btn-primary" style={{ marginBottom: 12 }} disabled={!student} onClick={() => window.print()}>Yazdır / PDF kaydet</button>
           <label className="label" htmlFor="rs">Öğrenci</label>
           <select id="rs" className="input" value={studentId} onChange={e => setStudentId(e.target.value)}>
             {mine.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -40,7 +41,6 @@ export function ReportScreen() {
           <select id="rm" className="input" value={month} onChange={e => setMonth(e.target.value)}>
             {months.map(m => <option key={m} value={m}>{monthLabel(m)}</option>)}
           </select>
-          <button className="btn btn-primary" disabled={!student} onClick={() => window.print()}>🖨️ Yazdır / PDF kaydet</button>
           {me?.role !== 'parent' && (
             <button className="btn btn-outline" style={{ marginTop: 8 }} onClick={() => {
               const rows = sessions.filter(x => !x.archived && monthOf(x.createdAt) === month).sort((a, b) => a.createdAt.localeCompare(b.createdAt))
@@ -56,7 +56,7 @@ export function ReportScreen() {
           <div className="card report-sheet">
             <h2>{APP_NAME} · Gelişim Raporu</h2>
             <p><strong>{student.name}</strong> · {student.age} yaş · {monthLabel(month)}</p>
-            <p>Öğretmen: {userById(student.teacherId)?.name ?? '—'}</p>
+            <p>Öğretmen: {[student.teacherId, ...(student.teacherIds ?? [])].filter((id, i, a) => id && a.indexOf(id) === i).map(id => userById(id)?.name).filter(Boolean).join(', ') || '—'}</p>
             <p>Tür: {kindLabel(student)}</p>
             <p>Ders sayısı: <strong>{list.length}</strong> · Ortalama ilerleme: <strong>%{avg}</strong>{withHw.length > 0 && <> · Ev çalışması: <strong>{done}/{withHw.length}</strong> yapıldı</>}</p>
             {list.length === 0 && <p>Bu ay için kayıt yok.</p>}

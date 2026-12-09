@@ -33,10 +33,10 @@ export function ProfileScreen() {
         </div>
 
         <div className="card">
-          <div className="list-item"><span>🏢 Kurum</span><span className="muted-right">Üçel Özel Eğitim ve Rehabilitasyon Merkezi</span></div>
-          <div className="list-item"><span>{isPhoneAccount(me.email) ? '📱 Giriş adı (telefon)' : '📧 E-posta'}</span><span className="muted-right">{loginName(me.email)}</span></div>
-          {me.phone && <div className="list-item"><span>📞 Telefon</span><span className="muted-right">{me.phone}</span></div>}
-          <div className="list-item"><span>🔑 Rol</span><span className="muted-right">{roleName(me.role)}</span></div>
+          <div className="list-item"><span>Kurum</span><span className="muted-right">Üçel Özel Eğitim ve Rehabilitasyon Merkezi</span></div>
+          <div className="list-item"><span>{isPhoneAccount(me.email) ? 'Giriş adı' : 'E-posta'}</span><span className="muted-right">{loginName(me.email)}</span></div>
+          {me.phone && <div className="list-item"><span>Telefon</span><span className="muted-right">{me.phone}</span></div>}
+          <div className="list-item"><span>Rol</span><span className="muted-right">{roleName(me.role)}</span></div>
         </div>
 
         <PasswordCard />
@@ -44,16 +44,20 @@ export function ProfileScreen() {
         <InstallHelp />
 
         {canReport && (
-          <button
-            className="btn btn-outline"
-            style={{ marginTop: 8 }}
-            onClick={() => setBugOpen(true)}
-          >
-            🛠️ Sorun / istek bildir
-          </button>
+          <div className="card" style={{ marginTop: 8 }}>
+            <div className="card-title">Sorun veya istek</div>
+            <p className="card-sub" style={{ margin: '6px 0 12px' }}>
+              Yaşadığınız sorunu veya önerinizi yazın. Yöneticiler kimliğinizi görmeden inceler.
+            </p>
+            <button className="btn btn-outline" onClick={() => setBugOpen(true)}>
+              Bildirim gönder
+            </button>
+          </div>
         )}
 
-        <button className="btn btn-outline" style={{ color: '#dc2626', borderColor: '#dc2626', marginTop: 8 }} onClick={() => void logout()}>Çıkış yap</button>
+        <button className="btn btn-outline" style={{ color: '#dc2626', borderColor: '#dc2626', marginTop: 8 }} onClick={() => void logout()}>
+          Çıkış yap
+        </button>
       </div>
 
       {bugOpen && <BugReportSheet defaultScreen="Profil" onClose={() => setBugOpen(false)} />}

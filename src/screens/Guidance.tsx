@@ -66,8 +66,8 @@ export function GuidanceForm({ studentId, onClose }: { studentId?: string; onClo
           <Field label="Not"><textarea className="input" rows={5} value={note} onChange={e => setNote(e.target.value)} placeholder="Görüşme / değerlendirme özeti…" /></Field>
           <Field label="Takip tarihi (isteğe bağlı)"><input className="input" type="date" min={todayIso()} value={followUp} onChange={e => setFollowUp(e.target.value)} /></Field>
           <label className="check-line"><input type="checkbox" checked={toTeachers} onChange={e => setToTeachers(e.target.checked)} /> Öğrencinin öğretmenleriyle paylaş</label>
-          <label className="check-line"><input type="checkbox" checked={toParent} onChange={e => setToParent(e.target.checked)} /> Veliyle paylaş</label>
-          <p className="card-sub">Paylaşmazsanız kayıt yalnızca rehber ve yönetici tarafından görülür.</p>
+          <label className="check-line"><input type="checkbox" checked={toParent} onChange={e => setToParent(e.target.checked)} /> Veliyle paylaş (veli uygulamasında görünür)</label>
+          <p className="card-sub">İşaretlemezseniz kayıt yalnızca rehber ve yönetici tarafından görülür.</p>
           {error && <p className="form-warning" role="alert">{error}</p>}
           <button className="btn btn-primary" disabled={busy || !sid || !note.trim()} onClick={submit}>{busy ? 'Kaydediliyor…' : 'Kaydet'}</button>
         </>
@@ -164,7 +164,7 @@ export function CounselorHome({ onGo }: { onGo: (tab: 'archive' | 'guidance' | '
   if (!me) return null
   return (
     <>
-      <Header title="Rehberlik Paneli" role="counselor" />
+      <Header title="Panel" role="counselor" />
       <div className="content">
         <DashHero title={`Merhaba, ${me.name.split(' ')[0]} 👋`} subtitle={`${todayLabel()} · Bu ay ${sessions.filter(s => monthKeyOf(s.createdAt) === currentMonthKey()).length} seans girildi`} />
         <Tiles items={[
@@ -176,7 +176,7 @@ export function CounselorHome({ onGo }: { onGo: (tab: 'archive' | 'guidance' | '
         <Quick items={[
           { icon: '➕', label: 'Yeni kayıt', onClick: () => setAdding(true) },
           { icon: '🗂️', label: 'Öğrenciler', onClick: () => onGo('archive') },
-          { icon: '✏️', label: 'Mesaj yaz', onClick: () => onGo('messages'), badge: unreadCount() },
+          { icon: '💬', label: 'Mesajlar', onClick: () => onGo('messages'), badge: unreadCount() },
           { icon: '📄', label: 'Rapor', onClick: () => onGo('report') },
           { icon: '📅', label: 'Takvim', onClick: () => onGo('calendar') },
           { icon: '📋', label: 'Öğrenci dosyası', onClick: () => onGo('files') },
