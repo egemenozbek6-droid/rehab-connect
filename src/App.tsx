@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react'
 import { NavCtx } from './lib/navContext'
-import './index.css'
-import './styles.css'
 import { APP_NAME } from './lib/brand'
 import { StoreProvider, useStore } from './store'
 import { ToastHost } from './components/ToastHost'
