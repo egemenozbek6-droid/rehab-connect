@@ -87,7 +87,7 @@ export const idb = {
     if (store === 'blobs') return []
     if (store === 'users') {
       const rows = await fetchAll('profiles')
-      return rows.map(r => ({ id: r.id, role: r.role, name: r.name, email: r.email, phone: r.phone ?? undefined, title: r.title ?? undefined, archived: r.archived, passwordHash: '' })) as T[]
+      return rows.map(r => ({ id: r.id, role: r.role, name: r.name, email: r.email, phone: r.phone ?? undefined, title: r.title ?? undefined, archived: r.archived })) as T[]
     }
     if (store === 'students') {
       const [rows, links] = await Promise.all([fetchAll('students'), fetchAll('student_teachers')])

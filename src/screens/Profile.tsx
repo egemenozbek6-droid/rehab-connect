@@ -5,9 +5,11 @@ import { useStore } from '../store'
 import { Avatar, Header, roleName } from '../components/ui'
 import { BugReportSheet } from '../components/BugReport'
 import { InstallHelp, PasswordCard, TextSizeCard } from './ProfileExtras'
+import { NotificationsCard } from './Notifications'
+import { MfaCard } from './Mfa'
 
 export function ProfileScreen() {
-  const { goHome } = useNav()
+  const { goHome, openPrivacy } = useNav()
   const { me, students, logout } = useStore()
   const [bugOpen, setBugOpen] = useState(false)
   if (!me) return null
@@ -39,6 +41,13 @@ export function ProfileScreen() {
           <div className="list-item"><span>Rol</span><span className="muted-right">{roleName(me.role)}</span></div>
         </div>
 
+        <div className="card">
+          <div className="card-title">🔐 Gizlilik ve haklarım</div>
+          <p className="card-sub">Aydınlatma metni, izinleriniz ve KVKK başvurularınız.</p>
+          <button className="btn btn-outline" onClick={openPrivacy}>Aç</button>
+        </div>
+        <NotificationsCard />
+        <MfaCard />
         <PasswordCard />
         <TextSizeCard />
         <InstallHelp />

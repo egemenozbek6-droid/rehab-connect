@@ -16,8 +16,13 @@ import { ReportScreen } from './screens/Report'
 import { ProfileScreen } from './screens/Profile'
 import { TeacherHome, TeacherSession } from './screens/Teacher'
 import { AdminBugReports } from './components/BugReport'
+import { PrivacyProvider } from './privacy/PrivacyProvider'
+import { usePrivacy } from './privacy/privacyContext'
+import { ConsentGate } from './privacy/ConsentGate'
+import { PrivacyScreen } from './privacy/PrivacyScreen'
+import { MfaNudge } from './screens/Mfa'
 
-type Tab = 'register' | 'files' | 'calendar' | 'transfer' | 'guidance' | 'archive' | 'report' | 'home' | 'sessions' | 'session' | 'messages' | 'gallery' | 'manage' | 'audit' | 'profile' | 'bugs'
+type Tab = 'register' | 'files' | 'calendar' | 'transfer' | 'guidance' | 'archive' | 'report' | 'home' | 'sessions' | 'session' | 'messages' | 'gallery' | 'manage' | 'audit' | 'profile' | 'bugs' | 'privacy'
 
 function Clock() {
   const [now, setNow] = useState(() => new Date())
@@ -30,6 +35,7 @@ function Clock() {
 
 function Shell() {
   const { ready, me, unreadCount, directUnread } = useStore()
+  const { missing } = usePrivacy()
   const [tab, setTab] = useState<Tab>('home')
   const [focusStudent, setFocusStudent] = useState<string | null>(null)
 
@@ -45,6 +51,9 @@ function Shell() {
   if (!me) {
     return <LoginScreen />
   }
+
+  // Eksik KVKK onayı varsa uygulama yerine onay ekranı gösterilir (hooklar yukarıda bitti).
+  if (missing) return <ConsentGate />
 
   const open = (next: Tab, studentId: string | null = null) => {
     setFocusStudent(studentId)
@@ -82,7 +91,7 @@ function Shell() {
             { tab: 'calendar', icon: '📅', label: 'Takvim' },
           ]
 
-  const navApi = { openProfile: () => open('profile'), goHome: () => open('home'), profileActive: tab === 'profile' }
+  const navApi = { openProfile: () => open('profile'), openPrivacy: () => open('privacy'), goHome: () => open('home'), profileActive: tab === 'profile' }
 
   return (
     <NavCtx.Provider value={navApi}>
@@ -91,6 +100,7 @@ function Shell() {
         <span>{APP_NAME}</span>
       </div>
 
+      <MfaNudge onOpenProfile={() => open('profile')} />
       {me.role === 'parent' && tab === 'home' && <ParentHome go={next => open(next)} />}
       {me.role === 'parent' && tab === 'sessions' && <ParentSessions />}
       {me.role === 'teacher' && tab === 'home' && <TeacherHome onSession={id => open('session', id)} onMessage={id => open('messages', id)} onGo={t => open(t)} />}
@@ -108,8 +118,9 @@ function Shell() {
       {tab === 'calendar' && <CalendarScreen />}
       {me.role === 'admin' && tab === 'transfer' && <TransferScreen onBack={() => open('home')} />}
       {tab === 'messages' && <MessagesScreen key={focusStudent ?? 'all'} focusStudentId={focusStudent} />}
-      {tab === 'report' && me.role !== 'parent' && <ReportScreen />}
+      {tab === 'report' && <ReportScreen />}
       {tab === 'profile' && <ProfileScreen />}
+      {tab === 'privacy' && <PrivacyScreen />}
 
       <nav className={'bottom-nav' + (nav.length >= 5 ? ' nav-5' : '')} aria-label="Ana menü">
         {nav.map(item => (
@@ -127,7 +138,9 @@ export default function App() {
   return (
     <StoreProvider>
       <ToastHost>
-        <Shell />
+        <PrivacyProvider>
+          <Shell />
+        </PrivacyProvider>
       </ToastHost>
     </StoreProvider>
   )

@@ -4,13 +4,28 @@ import type { ActionContext, Store } from './types'
 
 export function createAuthActions(
   ctx: ActionContext,
-): Pick<Store, 'login' | 'logout' | 'changePassword' | 'adminSetPassword' | 'resetDemo'> {
+): Pick<Store, 'login' | 'logout' | 'changePassword' | 'adminSetPassword'> {
   const { users, latest, loadAll, setMeId, log, requireMe } = ctx
 
   return {
-    login: async (email, password) => {
+    login: async (email, password, mfaCode) => {
       const { data, error } = await supabase.auth.signInWithPassword({ email: toLoginEmail(email), password })
       if (error || !data.user) throw new Error('E-posta veya şifre hatalı.')
+      // İki adımlı doğrulama kuruluysa kod olmadan veri yüklenmez.
+      const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel()
+      if (aal && aal.nextLevel === 'aal2' && aal.currentLevel !== 'aal2') {
+        if (!mfaCode) {
+          await supabase.auth.signOut()
+          throw Object.assign(new Error('Doğrulama kodunu girin.'), { mfaRequired: true })
+        }
+        const { data: list } = await supabase.auth.mfa.listFactors()
+        const factor = list?.totp?.[0]
+        const { error: vErr } = factor ? await supabase.auth.mfa.challengeAndVerify({ factorId: factor.id, code: mfaCode.trim() }) : { error: new Error('x') }
+        if (vErr) {
+          await supabase.auth.signOut()
+          throw Object.assign(new Error('Doğrulama kodu hatalı.'), { mfaRequired: true })
+        }
+      }
       const all = await loadAll()
       const user = all.find(u => u.id === data.user.id && !u.archived)
       if (!user) {
@@ -57,8 +72,5 @@ export function createAuthActions(
       await log('yonetim', 'Şifre sıfırlandı', `${target.name} (${target.email})`)
     },
 
-    resetDemo: async () => {
-      throw new Error('Gerçek sistemde demo verisi sıfırlanamaz.')
-    },
   }
 }

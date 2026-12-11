@@ -60,25 +60,6 @@ export type GuidanceInput = {
   sharedWithTeachers: boolean
 }
 
-export type RosterRow = {
-  studentName: string
-  age: number
-  parentName: string
-  parentEmail: string
-  parentPhone?: string
-  teacherEmail: string
-  secondTeacherEmail?: string
-  kind?: 'official' | 'private'
-}
-
-export type RosterResult = {
-  students: number
-  parents: number
-  skipped: number
-  errors: string[]
-  credentials: { parent: string; email: string; password: string }[]
-}
-
 export type Store = {
   ready: boolean
   me: User | null
@@ -100,7 +81,7 @@ export type Store = {
   studentById: (id: string) => Student | undefined
   monthlyCount: (studentId: string, teacherId?: string) => number
   unreadCount: (studentId?: string, channel?: 'parent' | 'staff') => number
-  login: (email: string, password: string) => Promise<void>
+  login: (email: string, password: string, mfaCode?: string) => Promise<void>
   logout: () => Promise<void>
   addSession: (input: SessionInput) => Promise<Session>
   setHomeworkStatus: (sessionId: string, status: 'done' | 'not_done') => Promise<void>
@@ -114,7 +95,6 @@ export type Store = {
   guidance: GuidanceNote[]
   addGuidance: (input: GuidanceInput) => Promise<void>
   completeGuidance: (id: string) => Promise<void>
-  importRoster: (rows: RosterRow[]) => Promise<RosterResult>
   appointments: Appointment[]
   addAppointment: (input: { studentId: string; teacherId: string; date: string; time: string; repeatWeeks?: number }) => Promise<void>
   setApptStatus: (id: string, status: ApptStatus) => Promise<void>
@@ -125,7 +105,6 @@ export type Store = {
   saveAssessment: (studentId: string, fields: Record<string, string>) => Promise<void>
   changePassword: (current: string, next: string) => Promise<void>
   adminSetPassword: (userId: string, password: string) => Promise<void>
-  resetDemo: () => Promise<void>
 }
 
 export type LatestSnapshot = {

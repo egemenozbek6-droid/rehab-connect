@@ -297,3 +297,56 @@ html[data-text='xl'] .content, html[data-text='xl'] .thread, html[data-text='xl'
 .sticky-action-bar .btn {
   width: 100%;
 }
+.mfa-nudge{display:flex;align-items:center;gap:8px;background:#fffbeb;border-bottom:1px solid #fcd34d;color:#92400e;font-size:12.5px;padding:7px 12px}
+.mfa-nudge span{flex:1}
+.mfa-nudge .link-btn{padding:0;font-size:12.5px}
+.mfa-close{background:none;border:none;color:#92400e;cursor:pointer;font-size:14px;padding:4px}
+
+/* ===== KVKK / Gizlilik ===== */
+.gate{padding:18px 16px 28px;min-height:760px}
+.gate-head{display:flex;gap:12px;align-items:center;margin-bottom:14px}
+.gate-head h1{font-size:19px;margin:0 0 2px}
+.gate-head p{font-size:12.5px;color:var(--text-muted);margin:0}
+.gate-child{margin-top:12px;padding-top:12px;border-top:1px solid var(--border)}
+.legal-text{font-size:14px;line-height:1.6;color:var(--text)}
+.legal-h1{font-size:17px;margin:2px 0 10px}
+.legal-h2{font-size:14.5px;margin:16px 0 4px}
+.legal-p{margin:0 0 9px}
+.legal-list{margin:0 0 9px 18px;display:flex;flex-direction:column;gap:3px;font-size:14px;line-height:1.5}
+.check-row{display:flex;gap:10px;align-items:flex-start;font-size:14px;line-height:1.4;padding:11px;border:1.5px solid var(--border);border-radius:12px;background:#fff;cursor:pointer;margin-top:8px}
+.check-row input{width:22px;height:22px;flex:none;margin-top:1px;accent-color:var(--primary)}
+.choice-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.choice{padding:12px 6px;border-radius:12px;border:1.5px solid var(--border);background:#fff;font-weight:600;font-size:13px;cursor:pointer;color:#334155}
+.choice.yes.active{border-color:var(--success);background:#dcfce7;color:#166534}
+.choice.no.active{border-color:var(--danger);background:#fee2e2;color:#991b1b}
+.link-btn{background:none;border:none;color:var(--primary);font-weight:600;font-size:13.5px;text-decoration:underline;padding:6px 0;cursor:pointer;text-align:left}
+.privacy-warn{background:#fffbeb;border:1px solid #fcd34d;color:#92400e;border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.45;margin-bottom:12px}
+.privacy-ok{background:#f0fdf4;border:1px solid #86efac;color:#166534;border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.45;margin-bottom:12px}
+.req-row{border-top:1px solid var(--border);padding:10px 0}
+.req-row:first-child{border-top:none}
+.req-meta{font-size:12px;color:var(--text-muted)}
+textarea.input{min-height:90px;resize:vertical;font-family:inherit}
+
+/* ===== Veli: ilerleme grafiği ve haftalık özet ===== */
+.week-card{background:linear-gradient(135deg,#ecfdf5,#eff6ff);border:1px solid #bfdbfe}
+.week-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px;text-align:center}
+.week-grid strong{display:block;font-size:24px;line-height:1.1}
+.week-grid span{font-size:11.5px;color:var(--text-muted)}
+.trend{font-size:13px;margin-top:8px}
+.chart-wrap{width:100%;overflow:hidden}
+.chart-wrap svg{width:100%;height:auto;display:block}
+.chart-legend{display:flex;flex-wrap:wrap;gap:8px;font-size:11.5px;color:var(--text-muted);margin-top:6px}
+.chart-legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:-1px}
+.report-head{display:none}
+@media print{
+  .report-head{display:flex;align-items:center;gap:12px;border-bottom:2px solid #39205f;padding-bottom:8px;margin-bottom:10px}
+  .report-head img{width:56px;height:56px;border-radius:50%}
+  .report-sign{display:flex!important;justify-content:space-between;margin-top:36px;font-size:12px}
+  .report-chart{break-inside:avoid}
+}
+.report-sign{display:none}
+@media print{
+  .report-sheet h2{display:none}
+  .content{max-height:none!important;overflow:visible!important;padding-bottom:0!important}
+  #root{min-height:0!important;box-shadow:none!important;border-radius:0!important;max-width:none!important}
+}

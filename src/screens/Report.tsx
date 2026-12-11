@@ -6,6 +6,7 @@ import { Header } from '../components/ui'
 import { fmtDate } from '../lib/dates'
 import { APP_NAME } from '../lib/brand'
 import { kindLabel } from '../lib/access'
+import { ProgressChart } from '../components/ParentInsights'
 
 const monthOf = (iso: string) => {
   const d = new Date(iso)
@@ -54,12 +55,14 @@ export function ReportScreen() {
 
         {student && (
           <div className="card report-sheet">
+            <div className="report-head"><img src="/logo.png" alt="" /><div><strong>Üçel Özel Eğitim ve Rehabilitasyon Merkezi</strong><div>{APP_NAME} · Gelişim Raporu</div></div></div>
             <h2>{APP_NAME} · Gelişim Raporu</h2>
             <p><strong>{student.name}</strong> · {student.age} yaş · {monthLabel(month)}</p>
             <p>Öğretmen: {[student.teacherId, ...(student.teacherIds ?? [])].filter((id, i, a) => id && a.indexOf(id) === i).map(id => userById(id)?.name).filter(Boolean).join(', ') || '—'}</p>
             <p>Tür: {kindLabel(student)}</p>
             <p>Ders sayısı: <strong>{list.length}</strong> · Ortalama ilerleme: <strong>%{avg}</strong>{withHw.length > 0 && <> · Ev çalışması: <strong>{done}/{withHw.length}</strong> yapıldı</>}</p>
             {list.length === 0 && <p>Bu ay için kayıt yok.</p>}
+            {list.length > 1 && <div className="report-chart"><ProgressChart sessions={list} compact /></div>}
             {list.map(s => (
               <div key={s.id} className="report-row">
                 <strong>{fmtDate(s.createdAt)}</strong> · {s.modules.map(m => m.name).join(' + ')} · %{s.progress}
@@ -68,6 +71,7 @@ export function ReportScreen() {
                 {s.homework && <div>Ev çalışması: {s.homework}{s.homeworkStatus ? (s.homeworkStatus === 'done' ? ' (yapıldı)' : ' (yapılamadı)') : ''}</div>}
               </div>
             ))}
+            <div className="report-sign"><span>Öğretmen / Rehber: ______________</span><span>Kurum Müdürü: ______________</span></div>
           </div>
         )}
       </div>

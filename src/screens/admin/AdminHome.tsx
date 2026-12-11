@@ -6,10 +6,13 @@ import { currentMonthKey, fmtDateTime, monthKeyOf } from '../../lib/dates'
 import { formatSize } from '../../lib/media'
 import { useToast } from '../../lib/toastContext'
 import { AttentionPanel } from '../Attention'
+import { usePrivacy } from '../../privacy/privacyContext'
 
-export function AdminHome({ onAudit, onGallery, onGo }: { onAudit: () => void; onGallery: () => void; onGo: (tab: 'archive' | 'messages' | 'manage' | 'report' | 'calendar' | 'transfer' | 'register' | 'files' | 'bugs') => void }) {
+export function AdminHome({ onAudit, onGallery, onGo }: { onAudit: () => void; onGallery: () => void; onGo: (tab: 'archive' | 'messages' | 'manage' | 'report' | 'calendar' | 'transfer' | 'register' | 'files' | 'bugs' | 'privacy') => void }) {
   const { me, users, students, sessions, media, audit, announce } = useStore()
   const toast = useToast()
+  const { requests } = usePrivacy()
+  const openRequests = requests.filter(r => r.status === 'open' || r.status === 'in_progress').length
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -81,6 +84,9 @@ export function AdminHome({ onAudit, onGallery, onGo }: { onAudit: () => void; o
           <button onClick={() => onGo('transfer')}><span>🔁</span>Öğretmen devri</button>
           <button onClick={() => onGo('files')}><span>📋</span>Öğrenci dosyası</button>
           <button onClick={() => onGo('bugs')}><span>🛠️</span>Sorun / istek</button>
+        </div>
+        <div className="quick">
+          <button onClick={() => onGo('privacy')}><span>🔐</span>KVKK / Gizlilik{openRequests > 0 ? <i className="quick-badge">{openRequests}</i> : null}</button>
         </div>
         <AttentionPanel />
 

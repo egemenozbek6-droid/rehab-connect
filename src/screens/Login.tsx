@@ -1,8 +1,7 @@
 import { useState } from 'react'
 import { useStore } from '../store'
-import { DEMO_ACCOUNTS } from '../lib/seed'
 import { InstallHelp } from './ProfileExtras'
-import { APP_NAME, APP_SHORT, APP_TAGLINE, SHOW_DEMO } from '../lib/brand'
+import { APP_NAME, APP_SHORT, APP_TAGLINE } from '../lib/brand'
 
 export function LoginScreen() {
   const { login } = useStore()
@@ -10,13 +9,16 @@ export function LoginScreen() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [needCode, setNeedCode] = useState(false)
+  const [code, setCode] = useState('')
 
   const submit = async () => {
     setBusy(true)
     setError('')
     try {
-      await login(email, password)
+      await login(email, password, needCode ? code : undefined)
     } catch (e) {
+      if ((e as { mfaRequired?: boolean }).mfaRequired) setNeedCode(true)
       setError(e instanceof Error ? e.message : 'Giriş yapılamadı.')
     } finally {
       setBusy(false)
@@ -38,17 +40,15 @@ export function LoginScreen() {
       <input id="email" className="input" type="text" inputMode="email" autoCapitalize="none" autoComplete="username" value={email} onChange={event => setEmail(event.target.value)} />
       <label className="label" htmlFor="password">Şifre</label>
       <input id="password" className="input" type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && email && password) void submit() }} />
+      {needCode && (
+        <>
+          <label className="label" htmlFor="mfa">Doğrulama kodu (6 hane)</label>
+          <input id="mfa" className="input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={event => setCode(event.target.value.replace(/\D/g, ''))} onKeyDown={event => { if (event.key === 'Enter' && code.length === 6) void submit() }} />
+        </>
+      )}
       {error && <p className="form-warning" role="alert">{error}</p>}
-      <button className="btn btn-primary" disabled={busy || !email || !password} onClick={submit}>{busy ? 'Giriş yapılıyor…' : 'Giriş yap'}</button>
+      <button className="btn btn-primary" disabled={busy || !email || !password || (needCode && code.length !== 6)} onClick={submit}>{busy ? 'Giriş yapılıyor…' : 'Giriş yap'}</button>
 
-      {SHOW_DEMO && <div className="demo-box">
-        <p>Demo hesapları (yerel sürüm)</p>
-        <div className="chips">
-          {DEMO_ACCOUNTS.map(account => (
-            <button key={account.email} className="chip" onClick={() => { setEmail(account.email); setPassword(account.password); setError('') }}>{account.label}</button>
-          ))}
-        </div>
-      </div>}
 
       <p className="card-sub" style={{ textAlign: 'center', marginTop: 14 }}>Şifrenizi unuttuysanız kurumumuza başvurun, yeni şifrenizi iletelim.</p>
       <InstallHelp compact />

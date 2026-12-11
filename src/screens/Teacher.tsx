@@ -2,6 +2,7 @@ import { isLimited, teachersOf } from '../lib/access'
 import { useState } from 'react'
 import { useStore } from '../store'
 import { AttachmentPicker } from '../components/MediaViews'
+import { useMediaPermission } from '../privacy/PrivacyScreen'
 import { Avatar, Empty, Header } from '../components/ui'
 import { MAX_MODULES_PER_SESSION, MONTHLY_SESSION_LIMIT, currentMonthKey, monthKeyOf } from '../lib/dates'
 import { DashHero, Quick, Tiles, todayLabel } from '../components/Dash'
@@ -99,6 +100,7 @@ export function TeacherSession({ initialStudentId }: { initialStudentId: string 
   const [saving, setSaving] = useState(false)
   const [warning, setWarning] = useState('')
   const attachments = useAttachments()
+  const mediaPerm = useMediaPermission(studentId)
 
   if (!me) return null
   if (mine.length === 0) {
@@ -197,7 +199,9 @@ export function TeacherSession({ initialStudentId }: { initialStudentId: string 
           <textarea id="lesson-note" className="input" rows={3} placeholder="Seansa dair serbest not…" value={lessonNote} onChange={event => setLessonNote(event.target.value)} />
 
           <span className="label">Fotoğraf / video</span>
-          <AttachmentPicker items={attachments.items} busy={attachments.busy} errors={attachments.errors} onAdd={attachments.add} onRemove={attachments.remove} />
+          {mediaPerm.allowed
+            ? <AttachmentPicker items={attachments.items} busy={attachments.busy} errors={attachments.errors} onAdd={attachments.add} onRemove={attachments.remove} />
+            : <p className="privacy-warn" role="note">📷 {mediaPerm.reason}</p>}
 
           {limitReached && <p className="form-warning" role="alert">Bu öğrenci bu ay sizin branşınızda {MONTHLY_SESSION_LIMIT} seans sınırına ulaştı.</p>}
           <div style={{ height: 72 }} aria-hidden="true" />

@@ -341,10 +341,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     appointments: visibleAppointments,
     profiles: visibleProfiles,
     assessments: visibleAssessments,
-    userById: id => {
-      const found = users.find(u => u.id === id)
-      return found && me?.role !== 'admin' ? { ...found, passwordHash: '' } : found
-    },
+    userById: id => users.find(u => u.id === id),
     studentById: id => visibleStudents.find(s => s.id === id),
     // Öğretmen bazlı aylık seans sayımı (çift branşlı öğrencilerde her öğretmen kendi 8 seans kotasını kullanır)
     monthlyCount: (studentId, teacherId) =>

@@ -9,6 +9,7 @@ import { fmtDate, currentMonthKey, monthKeyOf } from '../lib/dates'
 import { DashHero, Tiles, todayLabel } from '../components/Dash'
 import { GuidanceItem } from './Guidance'
 import { Announcements } from './Messages'
+import { ProgressChart, WeekSummaryCard } from '../components/ParentInsights'
 
 function useChild() {
   const { me, students } = useStore()
@@ -29,7 +30,7 @@ function ChildPicker({ children, value, onChange }: { children: { id: string; na
   return <Segmented value={value} onChange={onChange} options={children.map(c => ({ value: c.id, label: shortName(c.name) }))} />
 }
 
-export function ParentHome({ go }: { go: (tab: 'sessions' | 'messages' | 'calendar') => void }) {
+export function ParentHome({ go }: { go: (tab: 'sessions' | 'messages' | 'calendar' | 'report') => void }) {
   const { me, sessions, media, guidance, userById, unreadCount, setHomeworkStatus } = useStore()
   const { children, child, setSelected } = useChild()
   if (!me) return null
@@ -71,6 +72,7 @@ export function ParentHome({ go }: { go: (tab: 'sessions' | 'messages' | 'calend
         <Announcements />
         <ChildPicker children={children} value={child.id} onChange={setSelected} />
         <UpcomingAppointments studentId={child.id} onAll={() => go('calendar')} />
+        <WeekSummaryCard sessions={childSessions} />
 
         <div className="card">
           <div className="card-title">{child.name}</div>
@@ -103,6 +105,12 @@ export function ParentHome({ go }: { go: (tab: 'sessions' | 'messages' | 'calend
             💬 Mesajlar{unread > 0 ? ` (${unread} yeni)` : ''}
           </button>
           <button className="btn btn-outline big-btn" onClick={() => go('sessions')}>📚 Derslerimiz</button>
+        </div>
+
+        <div className="card">
+          <div className="card-title">📈 Gelişim grafiği</div>
+          <ProgressChart sessions={childSessions} compact />
+          <button className="btn btn-outline" style={{ marginTop: 10 }} onClick={() => go('report')}>📄 Aylık gelişim raporu</button>
         </div>
 
         {childNotes.length > 0 && (

@@ -1,14 +1,14 @@
 import { teachersOf } from '../lib/access'
-import { hashPassword, uid } from '../lib/crypto'
+import { uid } from '../lib/crypto'
 import { ymd } from '../lib/dates'
 import { idb } from '../lib/idb'
 import { supabase } from '../lib/supabase'
 import type { Student, User } from '../types'
-import type { ActionContext, RosterResult, Store } from './types'
+import type { ActionContext, Store } from './types'
 
 export function createAdminActions(
   ctx: ActionContext,
-): Pick<Store, 'transferTeacher' | 'saveUser' | 'changeEmail' | 'saveStudent' | 'setArchived' | 'importRoster'> {
+): Pick<Store, 'transferTeacher' | 'saveUser' | 'changeEmail' | 'saveStudent' | 'setArchived'> {
   const {
     users,
     students,
@@ -70,7 +70,6 @@ export function createAdminActions(
         email: existing ? existing.email : email,
         phone: input.phone?.trim() || undefined,
         title: input.role === 'teacher' || input.role === 'counselor' ? input.title?.trim() || undefined : undefined,
-        passwordHash: existing?.passwordHash ?? '',
         archived: existing?.archived,
       }
       await idb.put('users', record)
@@ -130,50 +129,6 @@ export function createAdminActions(
       if (kind === 'guidance') await apply('guidance', guidanceAll, setGuidanceAll)
       const label = { user: 'Kullanıcı', student: 'Öğrenci', session: 'Seans', media: 'Medya', message: 'Mesaj', guidance: 'Rehberlik kaydı' }[kind]
       await log('yonetim', `${label} ${verb}`, id)
-    },
-
-    importRoster: async rows => {
-      const user = requireMe()
-      if (user.role !== 'admin') throw new Error('Toplu yükleme için yönetici yetkisi gerekir.')
-      const result: RosterResult = { students: 0, parents: 0, skipped: 0, errors: [], credentials: [] }
-      const byEmail = new Map(users.map(u => [u.email.toLowerCase(), u]))
-      const newUsers: User[] = []
-      const newStudents: Student[] = []
-      const existingKeys = new Set(students.map(s => `${s.parentId}|${s.name.toLocaleLowerCase('tr-TR')}`))
-      const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789'
-      const makePassword = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), b => alphabet[b % alphabet.length]).join('')
-      for (const [index, row] of rows.entries()) {
-        const line = index + 2
-        const name = row.studentName.trim()
-        const parentEmail = row.parentEmail.trim().toLowerCase()
-        const teacher = byEmail.get(row.teacherEmail.trim().toLowerCase())
-        const second = row.secondTeacherEmail?.trim() ? byEmail.get(row.secondTeacherEmail.trim().toLowerCase()) : undefined
-        if (!name || !row.parentName.trim() || !/^\S+@\S+\.\S+$/.test(parentEmail)) { result.errors.push(`Satır ${line}: öğrenci adı, veli adı veya veli e-postası eksik/hatalı`); continue }
-        if (!teacher || teacher.role !== 'teacher') { result.errors.push(`Satır ${line}: "${row.teacherEmail}" e-postasıyla kayıtlı öğretmen yok`); continue }
-        if (row.secondTeacherEmail?.trim() && (!second || second.role !== 'teacher')) { result.errors.push(`Satır ${line}: ikinci öğretmen "${row.secondTeacherEmail}" bulunamadı`); continue }
-        if (!Number.isFinite(row.age) || row.age < 0 || row.age > 30) { result.errors.push(`Satır ${line}: yaş geçersiz`); continue }
-        let parent = byEmail.get(parentEmail)
-        if (parent && parent.role !== 'parent') { result.errors.push(`Satır ${line}: "${parentEmail}" bir veli hesabı değil`); continue }
-        if (!parent) {
-          const password = makePassword()
-          parent = { id: uid('u'), role: 'parent', name: row.parentName.trim(), email: parentEmail, phone: row.parentPhone?.trim() || undefined, passwordHash: await hashPassword(password) }
-          byEmail.set(parentEmail, parent)
-          newUsers.push(parent)
-          result.credentials.push({ parent: parent.name, email: parentEmail, password })
-          result.parents++
-        }
-        const key = `${parent.id}|${name.toLocaleLowerCase('tr-TR')}`
-        if (existingKeys.has(key)) { result.skipped++; continue }
-        existingKeys.add(key)
-        newStudents.push({ id: uid('s'), name, age: Math.round(row.age), parentId: parent.id, teacherId: teacher.id, teacherIds: second && second.id !== teacher.id ? [second.id] : [], kind: row.kind })
-        result.students++
-      }
-      for (const u of newUsers) await idb.put('users', u)
-      for (const s of newStudents) await idb.put('students', s)
-      setUsers(list => [...list, ...newUsers])
-      setStudents(list => [...list, ...newStudents])
-      await log('yonetim', 'Toplu yükleme', `${result.students} öğrenci, ${result.parents} yeni veli, ${result.skipped} atlandı, ${result.errors.length} hata`)
-      return result
-    },
+    }
   }
 }

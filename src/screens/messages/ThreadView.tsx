@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../../store'
 import { AttachmentPicker, MediaStrip } from '../../components/MediaViews'
+import { useMediaPermission } from '../../privacy/PrivacyScreen'
 import { SessionCard } from '../../components/SessionCard'
 import { Empty, Header, Segmented, roleName } from '../../components/ui'
 import { convTeacherOf, staffPeerOf, teachersOf } from '../../lib/access'
@@ -20,6 +21,7 @@ export function ThreadView({ studentId, initialChannel = 'parent', onBack }: { s
   // Admin: staff alt-modu — öğretmen kanalı mı yoksa veli↔müdür mü?
   const [adminStaffMode, setAdminStaffMode] = useState<'teacher' | 'principal'>('teacher')
   const attachments = useAttachments()
+  const mediaPerm = useMediaPermission(studentId)
   const endRef = useRef<HTMLDivElement>(null)
 
   const teacherIds = student ? teachersOf(student) : []
@@ -183,7 +185,9 @@ export function ThreadView({ studentId, initialChannel = 'parent', onBack }: { s
 
         {canWrite ? (
           <div className="composer">
-            <AttachmentPicker items={attachments.items} busy={attachments.busy} errors={attachments.errors} onAdd={attachments.add} onRemove={attachments.remove} />
+            {mediaPerm.allowed
+              ? <AttachmentPicker items={attachments.items} busy={attachments.busy} errors={attachments.errors} onAdd={attachments.add} onRemove={attachments.remove} />
+              : <p className="card-sub" role="note" style={{ margin: '0 0 6px' }}>📷 {mediaPerm.reason}</p>}
             <div className="composer-row">
               <textarea
                 className="input"

@@ -7,7 +7,6 @@ export type User = {
   email: string
   phone?: string
   title?: string
-  passwordHash: string
   archived?: boolean
 }
 

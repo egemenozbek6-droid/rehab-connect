@@ -9,6 +9,11 @@
 do $$
 declare keep text[] := array['mudur@rehab.com'];   -- <-- BURAYI DÜZENLEYİN: saklanacak e-postalar
 begin
+  delete from public.push_log;
+  delete from public.push_subscriptions;
+  delete from public.data_requests;
+  delete from public.consent_records;
+  delete from public.bug_reports;
   delete from public.direct_messages;
   delete from public.messages;
   delete from public.media;
