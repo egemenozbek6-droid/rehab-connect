@@ -18,7 +18,7 @@ function Block({ icon, title, items, empty }: { icon: string; title: string; ite
 
 /** Müdür için "dikkat gerektirenler" ve öğretmen aylık özeti. */
 export function AttentionPanel() {
-  const { users, students, sessions, audit, lastLogins, appointments, userById } = useStore()
+  const { users, students, sessions, messages, audit, lastLogins, appointments, userById } = useStore()
   const month = currentMonthKey()
   const active = students.filter(s => !s.archived)
   const monthly = sessions.filter(s => !s.archived && monthKeyOf(s.createdAt) === month)
@@ -46,6 +46,41 @@ export function AttentionPanel() {
     .sort((a, b) => b.n - a.n)
     .map(x => `${x.s.name}: son 30 günde ${x.n} kez gelmedi`)
 
+  // 3 haftadır gelmeyen: son seans / "geldi" işaretli randevudan bu yana 21+ gün (yüklenen dönem içinde kaydı olanlar)
+  const DAYS21 = 21 * 86_400_000
+  const away = active
+    .map(s => {
+      const times = [
+        ...sessions.filter(x => x.studentId === s.id && !x.archived).map(x => new Date(x.createdAt).getTime()),
+        ...appointments.filter(x => x.studentId === s.id && x.status === 'attended').map(x => new Date(x.date + 'T12:00:00').getTime()),
+      ]
+      return { s, last: times.length ? Math.max(...times) : 0 }
+    })
+    .filter(x => x.last > 0 && Date.now() - x.last > DAYS21)
+    .sort((a, b) => a.last - b.last)
+    .map(x => `${x.s.name} · son ders ${Math.floor((Date.now() - x.last) / 86_400_000)} gün önce`)
+
+  // 48 saattir cevapsız veli mesajı: konuşmadaki son mesaj veliden ve 48 saatten eski
+  const unanswered: string[] = []
+  for (const s of active) {
+    for (const ch of [undefined, 'staff'] as const) {
+      const thread = messages.filter(m => m.studentId === s.id && !m.archived && m.channel === ch && (ch !== 'staff' || !m.staffTeacherId)).sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      const last = thread[thread.length - 1]
+      if (last && last.senderRole === 'parent' && Date.now() - new Date(last.createdAt).getTime() > 48 * 3_600_000) {
+        const hours = Math.floor((Date.now() - new Date(last.createdAt).getTime()) / 3_600_000)
+        unanswered.push(`${userById(s.parentId)?.name ?? 'Veli'} (${s.name})${ch ? ' · müdüre yazdı' : ''} · ${hours >= 72 ? Math.floor(hours / 24) + ' gündür' : hours + ' saattir'} cevapsız`)
+      }
+    }
+  }
+
+  // Yaklaşan 7 günde "gelemeyeceğiz" diyenler
+  const today = ymd(new Date())
+  const weekEnd = ymd(new Date(Date.now() + 7 * 86_400_000))
+  const notComing = appointments
+    .filter(a => a.status === 'planned' && a.parentResponse === 'not_coming' && a.date >= today && a.date <= weekEnd)
+    .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
+    .map(a => `${active.find(s => s.id === a.studentId)?.name ?? '—'} · ${a.date.slice(8)}.${a.date.slice(5, 7)} ${a.time} · ${name(a.teacherId)}`)
+
   const lastLogin = (id: string) => lastLogins ? lastLogins[id] : audit.find(a => a.category === 'giris' && a.actorId === id && a.action.startsWith('Giri'))?.at
   const inactive = users
     .filter(u => u.role === 'parent' && !u.archived && active.some(s => s.parentId === u.id))
@@ -55,6 +90,9 @@ export function AttentionPanel() {
 
   // Dolu maddeler üstte; sorunsuz olanlar altta sönük ve sıkıştırılmış görünür.
   const blocks = [
+    { icon: '💬', title: '48 saattir cevapsız veli mesajı', items: unanswered, empty: 'Cevap bekleyen veli mesajı yok.' },
+    { icon: '🙋', title: 'Gelemeyeceğini bildirenler (7 gün)', items: notComing, empty: 'Gelemeyeceğini bildiren yok.' },
+    { icon: '🕒', title: '3 haftadır derse gelmeyenler', items: away, empty: 'Herkes son 3 haftada derse gelmiş.' },
     { icon: '📭', title: 'Bu ay hiç seansı girilmemiş', items: noSession, empty: 'Herkesin bu ay en az bir seansı var.' },
     { icon: '⏳', title: 'Aylık hakkı dolmak üzere (resmi)', items: nearLimit, empty: 'Hakkı dolmak üzere olan yok.' },
     { icon: '🏠', title: 'Ev çalışması sürekli yapılamıyor', items: hwIssue, empty: 'Sorunlu görünen yok.' },

@@ -98,6 +98,7 @@ export type Store = {
   appointments: Appointment[]
   addAppointment: (input: { studentId: string; teacherId: string; date: string; time: string; repeatWeeks?: number }) => Promise<void>
   setApptStatus: (id: string, status: ApptStatus) => Promise<void>
+  respondAppt: (id: string, response: 'coming' | 'not_coming') => Promise<void>
   transferTeacher: (fromId: string, toId: string, studentIds?: string[]) => Promise<{ students: number; appointments: number }>
   profiles: StudentForm[]
   assessments: StudentForm[]

@@ -3,6 +3,7 @@ import { useStore } from '../../store'
 import { Avatar, Field, Sheet } from '../../components/ui'
 import { isPhoneAccount, loginName } from '../../lib/phoneLogin'
 import { useToast } from '../../lib/toastContext'
+import { APP_NAME } from '../../lib/brand'
 import type { Student, User } from '../../types'
 
 const makePassword = () => {
@@ -17,19 +18,22 @@ function PasswordSheet({ user, onClose }: { user: User; onClose: () => void }) {
   const [pw, setPw] = useState(makePassword)
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(false)
-  const run = async () => {
+  const run = async (next?: string) => {
+    const value = next ?? pw
+    setPw(value)
     setBusy(true)
-    try { await adminSetPassword(user.id, pw); setDone(true) } catch (e) { toast(e instanceof Error ? e.message : 'Şifre ayarlanamadı.', 'error') } finally { setBusy(false) }
+    try { await adminSetPassword(user.id, value); setDone(true) } catch (e) { toast(e instanceof Error ? e.message : 'Şifre ayarlanamadı.', 'error') } finally { setBusy(false) }
   }
   return (
     <Sheet title={`${user.name} · şifre sıfırla`} onClose={onClose}>
       {!done ? (
         <>
+          <button className="btn btn-primary" disabled={busy} style={{ marginBottom: 10 }} onClick={() => void run(makePassword())}>{busy ? 'Ayarlanıyor…' : '⚡ Tek dokunuşla yeni şifre üret'}</button>
           <p className="card-sub" style={{ marginBottom: 10 }}>Yeni şifreyi kullanıcıya siz iletirsiniz; kullanıcı girdikten sonra Profil'den kendi şifresini değiştirebilir.</p>
           <Field label="Yeni şifre (en az 6 karakter)"><input className="input" value={pw} onChange={e => setPw(e.target.value)} autoComplete="off" /></Field>
           <div className="btn-row">
             <button className="btn btn-outline btn-sm" onClick={() => setPw(makePassword())}>🎲 Başka öner</button>
-            <button className="btn btn-primary btn-sm" disabled={busy || pw.length < 6} onClick={run}>{busy ? 'Ayarlanıyor…' : 'Şifreyi ayarla'}</button>
+            <button className="btn btn-primary btn-sm" disabled={busy || pw.length < 6} onClick={() => void run()}>{busy ? 'Ayarlanıyor…' : 'Şifreyi ayarla'}</button>
           </div>
         </>
       ) : (
@@ -41,6 +45,7 @@ function PasswordSheet({ user, onClose }: { user: User; onClose: () => void }) {
           <p className="card-sub" style={{ margin: '8px 0 12px' }}>Şifre ayarlandı. Bu ekran kapandıktan sonra şifre bir daha görüntülenemez.</p>
           <div className="btn-row">
             <button className="btn btn-outline btn-sm" onClick={() => { void navigator.clipboard?.writeText(pw); toast('Şifre kopyalandı.') }}>Kopyala</button>
+            <button className="btn btn-outline btn-sm" onClick={() => { void navigator.clipboard?.writeText(`${APP_NAME} giriş bilgileriniz\nKullanıcı adı: ${loginName(user.email)}\nGeçici şifre: ${pw}\nGirişten sonra Profil bölümünden şifrenizi değiştirebilirsiniz.\n${window.location.origin}`); toast('Mesaj kopyalandı.') }}>Mesaj olarak kopyala</button>
             <button className="btn btn-primary btn-sm" onClick={onClose}>Tamam</button>
           </div>
         </>
@@ -63,7 +68,7 @@ export function UserRow({ user, subtitle, onEdit, onArchive }: { user: User; sub
       </div>
       <div className="btn-row" style={{ marginTop: 10 }}>
         <button className="btn btn-outline btn-sm" onClick={onEdit}>Düzenle</button>
-        <button className="btn btn-outline btn-sm" onClick={() => setPwOpen(true)}>🔑 Şifre</button>
+        <button className="btn btn-outline btn-sm" onClick={() => setPwOpen(true)}>🔑 Yeni şifre</button>
         <button className="btn btn-outline btn-sm" onClick={onArchive}>{user.archived ? 'Geri al' : 'Arşivle'}</button>
       </div>
       {pwOpen && <PasswordSheet user={user} onClose={() => setPwOpen(false)} />}

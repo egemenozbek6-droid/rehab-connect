@@ -25,6 +25,8 @@ Yetkiler **sunucuda** (Supabase RLS) uygulanır; ekrandaki gizleme tek başına 
    - `007_bug_reports.sql` — sorun / istek bildirimleri
    - `008_kvkk_consents_requests.sql` — KVKK onay kayıtları ve ilgili kişi başvuruları
    - `009_push_notifications.sql` — anlık bildirim abonelikleri
+   - `010_bug_reports_fix.sql` — sorun/istek güncelleme düzeltmesi
+   - `011_appointment_parent_response.sql` — velinin randevuya "geleceğiz / gelemeyeceğiz" cevabı
 2. Authentication > Users'tan yönetici hesabını açın (Auto Confirm), `profiles` satırını `001_initial_schema.sql` sonundaki örnekle ekleyin.
 3. Hesap açma Edge Function'ını (`supabase/functions/create-account`) dağıtın.
 4. Vercel'e bağlayın. Ortam değişkenleri: `VITE_SUPABASE_URL`, `VITE_SUPABASE_KEY` (publishable anahtar).

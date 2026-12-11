@@ -78,6 +78,10 @@ async function onWebhook(body: { type: string; table: string; record: Row; old_r
     if (body.type === 'INSERT') await sendTo([parent], { title: 'Yeni randevu', body: 'Yeni bir randevunuz oluşturuldu.', tag: 'appt' })
     else if (body.type === 'UPDATE' && body.old_record) {
       const o = body.old_record
+      if (o.parent_response !== r.parent_response) {
+        if (r.parent_response === 'not_coming') await sendTo([r.teacher_id], { title: 'Randevu cevabı', body: 'Bir veli randevuya gelemeyeceğini bildirdi.', tag: 'appt-resp' })
+        return
+      }
       const moved = o.appt_date !== r.appt_date || o.appt_time !== r.appt_time
       const cancelled = o.status !== 'cancelled' && r.status === 'cancelled'
       if (moved || cancelled) await sendTo([parent], { title: 'Randevu güncellendi', body: cancelled ? 'Bir randevunuz iptal edildi.' : 'Bir randevunuzun zamanı değişti.', tag: 'appt' })

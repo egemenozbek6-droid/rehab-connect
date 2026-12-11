@@ -16,7 +16,7 @@ const CFG: Partial<Record<StoreName, Cfg>> = {
   audit: { table: 'audit_log', cols: ['id', 'at', 'actor_id', 'actor_name', 'actor_role', 'category', 'action', 'detail'] },
   guidance: { table: 'guidance_notes', cols: ['id', 'student_id', 'author_id', 'author_name', 'kind', 'note', 'follow_up_date', 'follow_up_done', 'shared_with_parent', 'shared_with_teachers', 'created_at', 'archived'] },
   dm: { table: 'direct_messages', cols: ['id', 'sender_id', 'recipient_id', 'sender_name', 'body', 'read_at', 'created_at'], rename: { text: 'body' } },
-  appointments: { table: 'appointments', cols: ['id', 'student_id', 'teacher_id', 'appt_date', 'appt_time', 'status', 'note', 'created_at', 'archived'], rename: { date: 'appt_date', time: 'appt_time' } },
+  appointments: { table: 'appointments', cols: ['id', 'student_id', 'teacher_id', 'appt_date', 'appt_time', 'status', 'note', 'parent_response', 'responded_at', 'created_at', 'archived'], rename: { date: 'appt_date', time: 'appt_time' } },
 }
 const FORM_TABLE: Partial<Record<StoreName, string>> = { profiles: 'student_profiles', assessments: 'assessments' }
 

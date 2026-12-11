@@ -51,7 +51,7 @@ export function AdminManage() {
 
   return (
     <>
-      <Header title="Yönetim" role="admin" />
+      <Header title="Kişiler ve hesaplar" role="admin" />
       <div className="content">
         <Segmented
           value={tab}

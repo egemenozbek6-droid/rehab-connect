@@ -4,11 +4,36 @@ import { useToast } from '../lib/toastContext'
 import { Empty, Header } from '../components/ui'
 import { teachersOf } from '../lib/access'
 import { ymd } from '../lib/dates'
-import type { ApptStatus } from '../types'
+import type { Appointment, ApptStatus } from '../types'
 
 export const APPT_LABEL: Record<ApptStatus, string> = { planned: 'Planlı', attended: 'Geldi', absent: 'Gelmedi', excused: 'Mazeretli', cancelled: 'İptal' }
 const APPT_BADGE: Record<ApptStatus, string> = { planned: 'badge-blue', attended: 'badge-green', absent: 'badge-red', excused: 'badge-orange', cancelled: 'badge-gray' }
 const BUTTONS: { status: ApptStatus; icon: string }[] = [{ status: 'attended', icon: '✅' }, { status: 'absent', icon: '❌' }, { status: 'excused', icon: '📝' }, { status: 'cancelled', icon: '🚫' }]
+
+const RESPONSE_LABEL = { coming: '✅ Geleceğiz', not_coming: '⚠️ Gelemeyeceğiz' } as const
+
+/** Veli: planlı randevuya tek dokunuşla cevap. Personel: cevabı rozet olarak görür. */
+function ApptResponse({ a }: { a: Appointment }) {
+  const { me, respondAppt } = useStore()
+  const toast = useToast()
+  const [busy, setBusy] = useState(false)
+  if (a.status !== 'planned') return null
+  if (me?.role !== 'parent') {
+    return a.parentResponse ? <div className={'card-sub ' + (a.parentResponse === 'not_coming' ? 'resp-no' : 'resp-yes')} style={{ marginTop: 6 }}>Veli: {RESPONSE_LABEL[a.parentResponse]}</div> : null
+  }
+  if (a.date < ymd(new Date())) return null
+  const send = async (r: 'coming' | 'not_coming') => {
+    setBusy(true)
+    try { await respondAppt(a.id, r); toast(r === 'coming' ? 'Teşekkürler, sizi bekliyoruz.' : 'Haber verdiğiniz için teşekkürler. Öğretmen bilgilendirildi.') }
+    catch (e) { toast(e instanceof Error ? e.message : 'Kaydedilemedi.', 'error') } finally { setBusy(false) }
+  }
+  return (
+    <div className="choice-row" role="group" aria-label="Randevuya cevap">
+      <button type="button" disabled={busy} className={'choice yes' + (a.parentResponse === 'coming' ? ' active' : '')} onClick={() => a.parentResponse !== 'coming' && void send('coming')}>✅ Geleceğiz</button>
+      <button type="button" disabled={busy} className={'choice no' + (a.parentResponse === 'not_coming' ? ' active' : '')} onClick={() => a.parentResponse !== 'not_coming' && void send('not_coming')}>❌ Gelemeyeceğiz</button>
+    </div>
+  )
+}
 
 const mondayOf = (d: Date) => { const x = new Date(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); x.setHours(12, 0, 0, 0); return x }
 const dayLabel = (iso: string) => new Date(iso + 'T12:00:00').toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' })
@@ -107,6 +132,7 @@ export function CalendarScreen() {
                     <div><div className="card-title">{a.time} · {sName(a.studentId)}</div>{me.role !== 'teacher' && <div className="card-sub">{userById(a.teacherId)?.name ?? '—'}</div>}</div>
                     <span className={'badge ' + APPT_BADGE[a.status]} style={{ marginLeft: 'auto' }}>{APPT_LABEL[a.status]}</span>
                   </div>
+                  <ApptResponse a={a} />
                   {canEdit && (
                     <div className="btn-row" style={{ marginTop: 8 }}>
                       {BUTTONS.map(b => <button key={b.status} className={'btn btn-sm ' + (a.status === b.status ? 'btn-primary' : 'btn-outline')} onClick={() => mark(a.id, b.status)}>{b.icon} {APPT_LABEL[b.status]}</button>)}
@@ -131,7 +157,12 @@ export function UpcomingAppointments({ studentId, onAll }: { studentId: string; 
     <div className="card">
       <div className="card-title">📅 Yaklaşan randevular</div>
       {next.length === 0 && <div className="card-sub">Planlı randevu yok.</div>}
-      {next.map(a => <div key={a.id} className="card-sub big-text" style={{ fontSize: 16 }}>{dayLabel(a.date)} · {a.time} · {userById(a.teacherId)?.name ?? ''}</div>)}
+      {next.map(a => (
+        <div key={a.id} style={{ marginBottom: 10 }}>
+          <div className="card-sub big-text" style={{ fontSize: 16, marginBottom: 0 }}>{dayLabel(a.date)} · {a.time} · {userById(a.teacherId)?.name ?? ''}</div>
+          <ApptResponse a={a} />
+        </div>
+      ))}
       <button className="btn btn-outline" style={{ marginTop: 8 }} onClick={onAll}>Tüm randevular</button>
     </div>
   )

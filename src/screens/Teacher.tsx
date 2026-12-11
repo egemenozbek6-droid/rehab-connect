@@ -86,8 +86,17 @@ export function TeacherHome({ onSession, onMessage, onGo }: { onSession: (studen
   )
 }
 
+const HOMEWORK_TEMPLATES = [
+  'Her gün 10 dakika birlikte kitap okuyun.',
+  'Çalışma sayfasını evde tamamlayın.',
+  'Bugün çalıştığımız etkinliği günde 2 kez tekrar edin.',
+  'Günlük konuşma: gün içinde yaşananları çocuğa anlattırın.',
+  'İnce motor: boncuk dizme veya hamurla oyun (10 dk).',
+  'Çocuğun yaptıklarını abartmadan takdir edin.',
+]
+
 export function TeacherSession({ initialStudentId }: { initialStudentId: string | null }) {
-  const { me, students, monthlyCount, addSession } = useStore()
+  const { me, students, sessions, monthlyCount, addSession } = useStore()
   const toast = useToast()
   const mine = students.filter(s => !s.archived && teachersOf(s).includes(me?.id ?? ''))
   const [studentId, setStudentId] = useState(initialStudentId && mine.some(s => s.id === initialStudentId) ? initialStudentId : (mine[0]?.id ?? ''))
@@ -101,6 +110,14 @@ export function TeacherSession({ initialStudentId }: { initialStudentId: string 
   const [warning, setWarning] = useState('')
   const attachments = useAttachments()
   const mediaPerm = useMediaPermission(studentId)
+  const tplKey = 'aa-hw-templates-' + (me?.id ?? '')
+  const [myTemplates, setMyTemplates] = useState<string[]>(() => {
+    try { const v = JSON.parse(localStorage.getItem(tplKey) ?? '[]'); return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [] } catch { return [] }
+  })
+  const saveTemplates = (list: string[]) => {
+    setMyTemplates(list)
+    try { localStorage.setItem(tplKey, JSON.stringify(list)) } catch { /* depolama kapalıysa yalnızca bu oturumda kalır */ }
+  }
 
   if (!me) return null
   if (mine.length === 0) {
@@ -128,6 +145,19 @@ export function TeacherSession({ initialStudentId }: { initialStudentId: string 
     }
     setPicked(list => [...list, { category, name }])
   }
+
+  const lastSession = sessions.find(x => x.studentId === studentId && x.teacherId === me.id && !x.archived)
+  const copyLast = () => {
+    if (!lastSession) return
+    setPicked(lastSession.modules.slice(0, MAX_MODULES_PER_SESSION))
+    if (lastSession.modules[0]) setCategory(lastSession.modules[0].category)
+    setProgress(lastSession.progress)
+    setHomework(lastSession.homework)
+    setWarning('')
+    toast('Geçen seanstaki modüller, ilerleme ve ev çalışması getirildi. Notları bugüne göre yazın.')
+  }
+  const addTemplate = (text: string) => setHomework(cur => (cur.trim() ? cur.trim() + '\n' : '') + text)
+  const canSaveTemplate = homework.trim().length >= 3 && homework.trim().length <= 200 && !myTemplates.includes(homework.trim()) && !HOMEWORK_TEMPLATES.includes(homework.trim())
 
   const save = async () => {
     setSaving(true)
@@ -160,6 +190,11 @@ export function TeacherSession({ initialStudentId }: { initialStudentId: string 
           <select id="student" className="input" value={studentId} onChange={event => { setStudentId(event.target.value); setWarning('') }}>
             {mine.map(student => <option key={student.id} value={student.id}>{student.name}</option>)}
           </select>
+          {lastSession && picked.length === 0 && (
+            <button type="button" className="btn btn-outline" style={{ marginTop: 8 }} onClick={copyLast}>
+              ⏪ Geçen seansı kopyala · {lastSession.modules.map(m => m.name).join(' + ').slice(0, 40)}
+            </button>
+          )}
 
           <label className="label" htmlFor="module-category">Kategori</label>
           <select id="module-category" className="input" value={category} onChange={event => setCategory(event.target.value)}>
@@ -193,7 +228,17 @@ export function TeacherSession({ initialStudentId }: { initialStudentId: string 
           <textarea id="dev-note" className="input" rows={3} placeholder="Bugün neler yaptık, nasıl ilerledi…" value={developmentNote} onChange={event => setDevelopmentNote(event.target.value)} />
 
           <label className="label" htmlFor="homework">Ev çalışması</label>
+          <div className="chips" style={{ justifyContent: 'flex-start', marginBottom: 6 }} aria-label="Ev çalışması şablonları">
+            {[...myTemplates, ...HOMEWORK_TEMPLATES].map(t => (
+              <span key={t} className="chip tpl-chip" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <button type="button" className="tpl-add" onClick={() => addTemplate(t)}>{t.length > 28 ? t.slice(0, 28) + '…' : t}</button>
+                {myTemplates.includes(t) && <button type="button" className="tpl-del" aria-label="Şablonu sil" onClick={() => saveTemplates(myTemplates.filter(x => x !== t))}>✕</button>}
+              </span>
+            ))}
+          </div>
           <textarea id="homework" className="input" rows={2} placeholder="Evde yapılacak çalışma…" value={homework} onChange={event => setHomework(event.target.value)} />
+
+          {canSaveTemplate && <button type="button" className="link-btn" onClick={() => saveTemplates([homework.trim(), ...myTemplates].slice(0, 12))}>➕ Bu ev çalışmasını şablon olarak kaydet</button>}
 
           <label className="label" htmlFor="lesson-note">Seans notu (veliyle paylaşılır)</label>
           <textarea id="lesson-note" className="input" rows={3} placeholder="Seansa dair serbest not…" value={lessonNote} onChange={event => setLessonNote(event.target.value)} />

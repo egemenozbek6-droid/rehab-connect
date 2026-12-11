@@ -5,6 +5,9 @@ import { useToast } from '../lib/toastContext'
 import { Empty, Field, Header, Segmented, Sheet, roleName } from './ui'
 import { fmtDateTime } from '../lib/dates'
 
+/** Supabase hataları Error örneği değil, düz nesnedir; gerçek mesajı göster. */
+const errText = (e: unknown, fallback: string) => (e instanceof Error ? e.message : (e as { message?: string })?.message || fallback)
+
 export type BugCategory = 'istek' | 'genel' | 'giris' | 'mesaj' | 'seans' | 'takvim' | 'diger'
 
 export type BugReportItem = {
@@ -157,7 +160,7 @@ export function AdminBugReports({ onBack }: { onBack: () => void }) {
       if (error) throw error
       setItems((data ?? []) as BugReportItem[])
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Bildirimler yüklenemedi.', 'error')
+      toast(errText(e, 'Bildirimler yüklenemedi.'), 'error')
     } finally {
       setLoading(false)
     }
@@ -183,7 +186,7 @@ export function AdminBugReports({ onBack }: { onBack: () => void }) {
       setItems(prev => prev.map(x => (x.id === item.id ? { ...x, status: nextStatus } : x)))
       toast(nextStatus === 'resolved' ? 'Çözüldü olarak işaretlendi.' : 'Tekrar açık duruma alındı.')
     } catch (e) {
-      const msg = e instanceof Error ? e.message : 'Durum güncellenemedi.'
+      const msg = errText(e, 'Durum güncellenemedi.')
       toast(msg, 'error')
     } finally {
       setBusyId(null)
@@ -202,7 +205,7 @@ export function AdminBugReports({ onBack }: { onBack: () => void }) {
       setItems(prev => prev.map(x => (x.id === item.id ? { ...x, admin_note: note } : x)))
       toast('İç not kaydedildi.')
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Not kaydedilemedi.', 'error')
+      toast(errText(e, 'Not kaydedilemedi.'), 'error')
     } finally {
       setBusyId(null)
     }

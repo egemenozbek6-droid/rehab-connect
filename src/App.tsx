@@ -87,7 +87,7 @@ function Shell() {
             { tab: 'home', icon: '🏠', label: 'Panel' },
             { tab: 'messages', icon: '💬', label: 'Mesajlar', badge: unreadCount() + directUnread },
             { tab: 'archive', icon: '🧒', label: 'Öğrenciler' },
-            { tab: 'manage', icon: '🛠️', label: 'Yönetim' },
+            { tab: 'manage', icon: '👥', label: 'Kişiler' },
             { tab: 'calendar', icon: '📅', label: 'Takvim' },
           ]
 

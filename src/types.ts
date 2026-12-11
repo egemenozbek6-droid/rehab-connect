@@ -140,6 +140,9 @@ export type Appointment = {
   time: string // SS:DD
   status: ApptStatus
   note?: string
+  /** Velinin cevabı: geleceğiz / gelemeyeceğiz (011 migration). */
+  parentResponse?: 'coming' | 'not_coming'
+  respondedAt?: string
   createdAt: string
   archived?: boolean
 }

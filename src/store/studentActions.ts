@@ -2,6 +2,7 @@ import { isLimited, teachersOf } from '../lib/access'
 import { uid } from '../lib/crypto'
 import { MAX_MODULES_PER_SESSION, MONTHLY_SESSION_LIMIT, currentMonthKey, monthKeyOf, ymd } from '../lib/dates'
 import { idb } from '../lib/idb'
+import { supabase } from '../lib/supabase'
 import type { Appointment, GuidanceNote, Message, Session, StudentForm } from '../types'
 import { canAccessStudent } from './helpers'
 import type { ActionContext, Store } from './types'
@@ -12,6 +13,7 @@ export function createStudentActions(
   Store,
   | 'addAppointment'
   | 'setApptStatus'
+  | 'respondAppt'
   | 'saveProfile'
   | 'saveAssessment'
   | 'addSession'
@@ -73,6 +75,21 @@ export function createStudentActions(
         await idb.put('messages', note)
         setMessages(list => [...list, note])
       }
+    },
+
+    respondAppt: async (id, response) => {
+      const user = requireMe()
+      const ap = appointmentsAll.find(a => a.id === id)
+      const student = ap && students.find(s => s.id === ap.studentId)
+      if (!ap || !student || user.role !== 'parent' || student.parentId !== user.id) throw new Error('Bu işlem için yetkiniz yok.')
+      if (ap.status !== 'planned') throw new Error('Bu randevuya artık cevap verilemez.')
+      const respondedAt = new Date().toISOString()
+      // Tam satır yazmak yerine yalnızca cevap alanları güncellenir (sunucu da yalnızca bunlara izin verir).
+      const { data, error } = await supabase.from('appointments').update({ parent_response: response, responded_at: respondedAt }).eq('id', id).select('id')
+      if (error) throw new Error(/parent_response|schema cache/i.test(error.message) ? "Randevu cevabı kurulmamış: '011_appointment_parent_response.sql' dosyasını çalıştırın." : error.message)
+      if (!data || data.length === 0) throw new Error('Cevap kaydedilemedi.')
+      setAppointmentsAll(list => list.map(a => (a.id === id ? { ...a, parentResponse: response, respondedAt } : a)))
+      await log('seans', response === 'coming' ? 'Randevu: veli geleceğiz dedi' : 'Randevu: veli gelemeyeceğiz dedi', `${student.name} · ${ap.date} ${ap.time}`)
     },
 
     saveProfile: async (studentId, fields) => {
