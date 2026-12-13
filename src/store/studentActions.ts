@@ -1,5 +1,6 @@
 import { isLimited, teachersOf } from '../lib/access'
 import { uid } from '../lib/crypto'
+import { cancelReasonLabel, isCancelLocked, minutesUntil } from '../lib/apptRules'
 import { MAX_MODULES_PER_SESSION, MONTHLY_SESSION_LIMIT, currentMonthKey, monthKeyOf, ymd } from '../lib/dates'
 import { idb } from '../lib/idb'
 import { supabase } from '../lib/supabase'
@@ -64,7 +65,8 @@ export function createStudentActions(
       const ap = appointmentsAll.find(a => a.id === id)
       if (!ap || !(user.role === 'admin' || (user.role === 'teacher' && ap.teacherId === user.id))) throw new Error('Bu işlem için yetkiniz yok.')
       const updated: Appointment = { ...ap, status }
-      await idb.put('appointments', updated)
+      // Yalnızca durum yazılır: yerel kopya bayatsa velinin yeni cevabı (geleceğiz/gelemeyeceğiz) ezilmesin.
+      await idb.put('appointments', { id, status } as Appointment)
       setAppointmentsAll(list => list.map(a => (a.id === id ? updated : a)))
       const student = students.find(s => s.id === ap.studentId)
       const names = { planned: 'planlı', attended: 'geldi', absent: 'gelmedi', excused: 'mazeretli', cancelled: 'iptal' }
@@ -77,19 +79,30 @@ export function createStudentActions(
       }
     },
 
-    respondAppt: async (id, response) => {
+    respondAppt: async (id, response, opts) => {
       const user = requireMe()
       const ap = appointmentsAll.find(a => a.id === id)
       const student = ap && students.find(s => s.id === ap.studentId)
       if (!ap || !student || user.role !== 'parent' || student.parentId !== user.id) throw new Error('Bu işlem için yetkiniz yok.')
       if (ap.status !== 'planned') throw new Error('Bu randevuya artık cevap verilemez.')
+      if (minutesUntil(ap) <= 0) throw new Error('Randevu saati geçti; cevap değiştirilemez.')
+      const reason = response === 'not_coming' ? opts?.reason : undefined
+      if (response === 'not_coming') {
+        if (isCancelLocked(ap)) throw new Error('Seansa 2 saatten az kaldı; uygulamadan iptal edilemez. Lütfen kurumu arayın.')
+        if (!reason) throw new Error('Gelemeyeceğiniz için bir sebep seçin.')
+      }
+      const note = response === 'not_coming' ? opts?.note?.trim().slice(0, 300) || undefined : undefined
       const respondedAt = new Date().toISOString()
+      // Tek UPDATE: cevap + sebep birlikte gider (iki ayrı güncelleme iki ayrı bildirim üretirdi).
       // Tam satır yazmak yerine yalnızca cevap alanları güncellenir (sunucu da yalnızca bunlara izin verir).
-      const { data, error } = await supabase.from('appointments').update({ parent_response: response, responded_at: respondedAt }).eq('id', id).select('id')
-      if (error) throw new Error(/parent_response|schema cache/i.test(error.message) ? "Randevu cevabı kurulmamış: '011_appointment_parent_response.sql' dosyasını çalıştırın." : error.message)
+      const { data, error } = await supabase.from('appointments').update({ parent_response: response, responded_at: respondedAt, cancel_reason: reason ?? null, cancel_note: note ?? null }).eq('id', id).select('id')
+      if (error) {
+        if (/cancel_reason|cancel_note|appt_not_coming/i.test(error.message)) throw new Error("Randevu onayı kurulmamış: '012_appointment_confirmation.sql' dosyasını çalıştırın.")
+        throw new Error(/parent_response|schema cache/i.test(error.message) ? "Randevu cevabı kurulmamış: '011_appointment_parent_response.sql' dosyasını çalıştırın." : error.message)
+      }
       if (!data || data.length === 0) throw new Error('Cevap kaydedilemedi.')
-      setAppointmentsAll(list => list.map(a => (a.id === id ? { ...a, parentResponse: response, respondedAt } : a)))
-      await log('seans', response === 'coming' ? 'Randevu: veli geleceğiz dedi' : 'Randevu: veli gelemeyeceğiz dedi', `${student.name} · ${ap.date} ${ap.time}`)
+      setAppointmentsAll(list => list.map(a => (a.id === id ? { ...a, parentResponse: response, respondedAt, cancelReason: reason, cancelNote: note } : a)))
+      await log('seans', response === 'coming' ? 'Randevu: veli geleceğiz dedi' : 'Randevu: veli gelemeyeceğiz dedi', `${student.name} · ${ap.date} ${ap.time}${reason ? ` · ${cancelReasonLabel(reason)}` : ''}`)
     },
 
     saveProfile: async (studentId, fields) => {

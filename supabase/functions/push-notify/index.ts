@@ -1,7 +1,10 @@
 // Adım Adım · Anlık bildirim gönderici (Supabase Edge Function, Deno)
 // İki yoldan çağrılır (ikisi de x-webhook-secret başlığıyla korunur):
 //   1) Veritabanı tetikleyicileri (supabase/scripts/push_webhooks_ve_cron.sql): yeni mesaj, ders, randevu, duyuru, özel mesaj
-//   2) ?mode=reminders → pg_cron her 15 dakikada çağırır: randevu hatırlatması, ev çalışması, haftalık özet
+//   2) ?mode=reminders → pg_cron her 15 dakikada çağırır: randevu hatırlatmaları (akşam 18:30 / sabah 08:00 / 1 saat kala), ev çalışması, haftalık özet
+// Veli seans onayı (012_appointment_confirmation.sql):
+//   "Geleceğiz" → kimseye push yok · "Gelemeyeceğiz" → yönetici + ilgili öğretmen (rehberliğe gitmez)
+//   Aynı öğrenci takvim ayında 2. kez iptal ederse → rehberlik + yönetici (ayda bir kez)
 // Bildirim metni bilerek geneldir: çocuğun adı ve mesaj içeriği bildirime konmaz (KVKK aydınlatma metniyle uyumlu).
 // Dağıtım:  supabase functions deploy push-notify --no-verify-jwt
 // Gizli değerler: supabase secrets set VAPID_PUBLIC_KEY=... VAPID_PRIVATE_KEY=... VAPID_SUBJECT=mailto:... PUSH_WEBHOOK_SECRET=...
@@ -56,6 +59,40 @@ async function claim(userId: string, kind: string, ref: string) {
 const parentOf = async (studentId: string) => (await db.from('students').select('parent_id').eq('id', studentId).maybeSingle()).data?.parent_id as string | undefined
 const teachersOf = async (studentId: string) => ((await db.from('student_teachers').select('teacher_id').eq('student_id', studentId)).data ?? []).map((r: Row) => r.teacher_id as string)
 const admins = async () => ((await db.from('profiles').select('id').eq('role', 'admin').eq('archived', false)).data ?? []).map((r: Row) => r.id as string)
+const counselors = async () => ((await db.from('profiles').select('id').eq('role', 'counselor').eq('archived', false)).data ?? []).map((r: Row) => r.id as string)
+
+/** Birçok öğrencinin velisini tek sorguda getirir (öğrenci id → veli id). */
+async function parentsOf(studentIds: string[]) {
+  const map = new Map<string, string>()
+  for (const part of chunk(uniq(studentIds))) {
+    const { data } = await db.from('students').select('id, parent_id').in('id', part)
+    for (const s of data ?? []) map.set(s.id as string, s.parent_id as string)
+  }
+  return map
+}
+
+/** Her alıcıya, her kayıt için bir kez gönderir (push_log ile tekilleştirme). */
+async function sendOnce(userIds: string[], kind: string, ref: string, payload: Payload) {
+  let sent = 0
+  for (const id of uniq(userIds.filter(Boolean))) if (await claim(id, kind, ref)) sent += await sendTo([id], payload)
+  return sent
+}
+
+/** "Gelemeyeceğiz" sonrası: yönetici + ilgili öğretmen anında; ayda 2+ iptalde rehberlik + yönetici. */
+async function onNotComing(r: Row) {
+  // Bildirim metni bilerek geneldir (çocuğun adı ve sebep bildirime konmaz; ayrıntı uygulamada).
+  await sendOnce([...(await admins()), r.teacher_id], 'appt-no', r.id, { title: 'Randevu cevabı', body: 'Bir veli randevuya gelemeyeceğini bildirdi.', tag: 'appt-resp' })
+
+  // Takvim ayı (randevu tarihine göre): aynı öğrencinin iptal sayısı
+  const month = String(r.appt_date).slice(0, 7)
+  const [y, m] = month.split('-').map(Number)
+  const next = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`
+  const { count } = await db.from('appointments').select('id', { count: 'exact', head: true })
+    .eq('student_id', r.student_id).eq('parent_response', 'not_coming').eq('archived', false).gte('appt_date', `${month}-01`).lt('appt_date', next)
+  if ((count ?? 0) >= 2) {
+    await sendOnce([...(await counselors()), ...(await admins())], 'cancel-2x', `${r.student_id}:${month}`, { title: 'Sık iptal', body: 'Bir öğrenci bu ay ikinci kez randevu iptal etti. Dikkat panelinden bakabilirsiniz.', tag: 'appt-2x' })
+  }
+}
 
 async function onWebhook(body: { type: string; table: string; record: Row; old_record: Row | null }) {
   const r = body.record
@@ -79,7 +116,8 @@ async function onWebhook(body: { type: string; table: string; record: Row; old_r
     else if (body.type === 'UPDATE' && body.old_record) {
       const o = body.old_record
       if (o.parent_response !== r.parent_response) {
-        if (r.parent_response === 'not_coming') await sendTo([r.teacher_id], { title: 'Randevu cevabı', body: 'Bir veli randevuya gelemeyeceğini bildirdi.', tag: 'appt-resp' })
+        // "Geleceğiz" → kimseye bildirim yok (takvimde yeşil tik görünür)
+        if (r.parent_response === 'not_coming') await onNotComing(r)
         return
       }
       const moved = o.appt_date !== r.appt_date || o.appt_time !== r.appt_time
@@ -101,27 +139,39 @@ async function reminders() {
   const hour = ist.getUTCHours()
   const nowMin = hour * 60 + ist.getUTCMinutes()
   const tomorrow = new Date(ist.getTime() + 86400_000).toISOString().slice(0, 10)
-  const out = { dayBefore: 0, hourBefore: 0, homework: 0, weekly: 0 }
+  const out = { eve: 0, morning: 0, hourBefore: 0, homework: 0, weekly: 0 }
 
-  // 1) Yarınki randevular: akşam 18:00–21:00 arası, bir kez
-  if (hour >= 18 && hour < 21) {
+  // 1) Akşam 18:30: yarınki TÜM planlı randevular için veliye tek bildirim (veli başına günde bir)
+  //    Cron her 15 dk çalıştığı için 18:30–19:14 penceresi; push_log aynı veliye ikinci kez gitmesini önler.
+  if (nowMin >= 18 * 60 + 30 && nowMin < 19 * 60 + 15) {
     const { data } = await db.from('appointments').select('id, student_id').eq('appt_date', tomorrow).eq('status', 'planned').eq('archived', false)
-    for (const a of data ?? []) {
-      const parent = await parentOf(a.student_id)
-      if (parent && (await claim(parent, 'appt-day', a.id))) out.dayBefore += await sendTo([parent], { title: 'Yarın randevunuz var', body: 'Yarınki randevunuzu uygulamadan görebilirsiniz.', tag: 'appt-' + a.id })
+    const parents = await parentsOf((data ?? []).map((a: Row) => a.student_id as string))
+    for (const parent of uniq([...parents.values()])) {
+      if (await claim(parent, 'appt-eve', tomorrow)) out.eve += await sendTo([parent], { title: 'Yarın randevunuz var', body: 'Lütfen uygulamadan "Geliyoruz" veya "Gelemeyeceğiz" olarak yanıtlayın.', tag: 'appt-eve' })
     }
   }
-  // 2) Yaklaşık 1 saat kala (45–75 dk)
-  const { data: todays } = await db.from('appointments').select('id, student_id, teacher_id, appt_time').eq('appt_date', today).eq('status', 'planned').eq('archived', false)
+  // 2) Sabah 08:00: bugünkü randevulardan hâlâ YANITSIZ olanların velilerine ikinci hatırlatma (08:00–08:44)
+  if (nowMin >= 8 * 60 && nowMin < 8 * 60 + 45) {
+    const { data } = await db.from('appointments').select('id, student_id, appt_time').eq('appt_date', today).eq('status', 'planned').eq('archived', false).is('parent_response', null)
+    const upcoming = (data ?? []).filter((a: Row) => { const [h, m] = String(a.appt_time).split(':').map(Number); return h * 60 + m > nowMin })
+    const parents = await parentsOf(upcoming.map((a: Row) => a.student_id as string))
+    for (const parent of uniq([...parents.values()])) {
+      if (await claim(parent, 'appt-am', today)) out.morning += await sendTo([parent], { title: 'Randevu yanıtı bekleniyor', body: 'Bugünkü randevunuz için henüz yanıt vermediniz. Lütfen uygulamadan yanıtlayın.', tag: 'appt-am' })
+    }
+  }
+  // 3) Yaklaşık 1 saat kala (45–75 dk). Veli "Gelemeyeceğiz" demişse veliye KESİNLİKLE gönderilmez.
+  const { data: todays } = await db.from('appointments').select('id, student_id, teacher_id, appt_time, parent_response').eq('appt_date', today).eq('status', 'planned').eq('archived', false)
   for (const a of todays ?? []) {
     const [h, m] = String(a.appt_time).split(':').map(Number)
     const diff = h * 60 + m - nowMin
     if (diff < 45 || diff > 75) continue
-    const parent = await parentOf(a.student_id)
-    if (parent && (await claim(parent, 'appt-hour', a.id))) out.hourBefore += await sendTo([parent], { title: 'Randevu yaklaşıyor', body: 'Yaklaşık bir saat sonra randevunuz var.', tag: 'appt-' + a.id })
+    if (a.parent_response !== 'not_coming') {
+      const parent = await parentOf(a.student_id)
+      if (parent && (await claim(parent, 'appt-hour', a.id))) out.hourBefore += await sendTo([parent], { title: 'Randevu yaklaşıyor', body: 'Yaklaşık bir saat sonra randevunuz var.', tag: 'appt-' + a.id })
+    }
     if (await claim(a.teacher_id, 'appt-hour-t', a.id)) await sendTo([a.teacher_id], { title: 'Seans yaklaşıyor', body: 'Yaklaşık bir saat sonra seansınız var.', tag: 'appt-t-' + a.id })
   }
-  // 3) Yapılmamış/işaretlenmemiş ev çalışması: 1–2 gün önceki dersler, akşam 17:00–20:00
+  // 4) Yapılmamış/işaretlenmemiş ev çalışması: 1–2 gün önceki dersler, akşam 17:00–20:00
   if (hour >= 17 && hour < 20) {
     const from = new Date(now.getTime() - 48 * 3600_000).toISOString()
     const to = new Date(now.getTime() - 24 * 3600_000).toISOString()
@@ -131,7 +181,7 @@ async function reminders() {
       if (parent && (await claim(parent, 'hw', s.id))) out.homework += await sendTo([parent], { title: 'Ev çalışması', body: 'Evde yapılacak çalışma sizi bekliyor. Yaptıysanız uygulamadan işaretleyebilirsiniz.', tag: 'hw' })
     }
   }
-  // 4) Haftalık özet: pazar 18:00–20:00
+  // 5) Haftalık özet: pazar 18:00–20:00
   if (ist.getUTCDay() === 0 && hour >= 18 && hour < 20) {
     const since = new Date(now.getTime() - 7 * 86400_000).toISOString()
     const { data } = await db.from('sessions').select('student_id').gte('created_at', since).eq('archived', false)

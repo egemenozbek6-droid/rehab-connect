@@ -130,6 +130,7 @@ export type GuidanceNote = {
   archived?: boolean
 }
 
+export type CancelReason = 'illness' | 'transport' | 'personal' | 'other'
 export type ApptStatus = 'planned' | 'attended' | 'absent' | 'excused' | 'cancelled'
 /** Randevu + devam durumu: tek kayıt hem planı hem devamsızlık takibini tutar. */
 export type Appointment = {
@@ -143,6 +144,9 @@ export type Appointment = {
   /** Velinin cevabı: geleceğiz / gelemeyeceğiz (011 migration). */
   parentResponse?: 'coming' | 'not_coming'
   respondedAt?: string
+  /** "Gelemeyeceğiz" sebebi ve opsiyonel kısa not (012 migration). */
+  cancelReason?: CancelReason
+  cancelNote?: string
   createdAt: string
   archived?: boolean
 }

@@ -1,37 +1,48 @@
 import { useState } from 'react'
 import { useStore } from '../store'
 import { useToast } from '../lib/toastContext'
-import { Empty, Header } from '../components/ui'
+import { Empty, Header, Segmented } from '../components/ui'
+import { CancelReasonPicker, LockedNotice } from '../components/ApptRespond'
+import { useNow } from '../lib/useNow'
+import { cancelReasonLabel, isCancelLocked, isUnconfirmed, minutesUntil } from '../lib/apptRules'
 import { teachersOf } from '../lib/access'
 import { ymd } from '../lib/dates'
-import type { Appointment, ApptStatus } from '../types'
+import type { Appointment, ApptStatus, CancelReason } from '../types'
 
 export const APPT_LABEL: Record<ApptStatus, string> = { planned: 'Planlı', attended: 'Geldi', absent: 'Gelmedi', excused: 'Mazeretli', cancelled: 'İptal' }
 const APPT_BADGE: Record<ApptStatus, string> = { planned: 'badge-blue', attended: 'badge-green', absent: 'badge-red', excused: 'badge-orange', cancelled: 'badge-gray' }
 const BUTTONS: { status: ApptStatus; icon: string }[] = [{ status: 'attended', icon: '✅' }, { status: 'absent', icon: '❌' }, { status: 'excused', icon: '📝' }, { status: 'cancelled', icon: '🚫' }]
 
-const RESPONSE_LABEL = { coming: '✅ Geleceğiz', not_coming: '⚠️ Gelemeyeceğiz' } as const
-
-/** Veli: planlı randevuya tek dokunuşla cevap. Personel: cevabı rozet olarak görür. */
+/** Veli: planlı randevuya cevap (Geleceğiz / Gelemeyeceğiz + sebep). Personel: cevabı rozet olarak görür. */
 function ApptResponse({ a }: { a: Appointment }) {
   const { me, respondAppt } = useStore()
   const toast = useToast()
+  const now = useNow(30_000)
   const [busy, setBusy] = useState(false)
+  const [asking, setAsking] = useState(false)
   if (a.status !== 'planned') return null
   if (me?.role !== 'parent') {
-    return a.parentResponse ? <div className={'card-sub ' + (a.parentResponse === 'not_coming' ? 'resp-no' : 'resp-yes')} style={{ marginTop: 6 }}>Veli: {RESPONSE_LABEL[a.parentResponse]}</div> : null
+    if (a.parentResponse === 'coming') return <div className="card-sub resp-yes" style={{ marginTop: 6 }}>✅ Veli onayladı (geliyor)</div>
+    if (a.parentResponse === 'not_coming') return <div className="card-sub resp-no" style={{ marginTop: 6 }}>⚠️ Veli gelemeyeceğini bildirdi{a.cancelReason ? ` · ${cancelReasonLabel(a.cancelReason)}` : ''}{a.cancelNote ? ` — “${a.cancelNote}”` : ''}</div>
+    return minutesUntil(a, now) > 0 ? <div className="card-sub" style={{ marginTop: 6 }}>⏳ Veli henüz yanıtlamadı</div> : null
   }
-  if (a.date < ymd(new Date())) return null
-  const send = async (r: 'coming' | 'not_coming') => {
+  if (minutesUntil(a, now) <= 0) return null
+  const locked = isCancelLocked(a, now)
+  const send = async (r: 'coming' | 'not_coming', reason?: CancelReason, note?: string) => {
     setBusy(true)
-    try { await respondAppt(a.id, r); toast(r === 'coming' ? 'Teşekkürler, sizi bekliyoruz.' : 'Haber verdiğiniz için teşekkürler. Öğretmen bilgilendirildi.') }
+    try { await respondAppt(a.id, r, { reason, note }); setAsking(false); toast(r === 'coming' ? 'Teşekkürler, sizi bekliyoruz.' : 'Haber verdiğiniz için teşekkürler. Kurum bilgilendirildi.') }
     catch (e) { toast(e instanceof Error ? e.message : 'Kaydedilemedi.', 'error') } finally { setBusy(false) }
   }
   return (
-    <div className="choice-row" role="group" aria-label="Randevuya cevap">
-      <button type="button" disabled={busy} className={'choice yes' + (a.parentResponse === 'coming' ? ' active' : '')} onClick={() => a.parentResponse !== 'coming' && void send('coming')}>✅ Geleceğiz</button>
-      <button type="button" disabled={busy} className={'choice no' + (a.parentResponse === 'not_coming' ? ' active' : '')} onClick={() => a.parentResponse !== 'not_coming' && void send('not_coming')}>❌ Gelemeyeceğiz</button>
-    </div>
+    <>
+      <div className="choice-row" role="group" aria-label="Randevuya cevap" style={locked ? { gridTemplateColumns: '1fr' } : undefined}>
+        <button type="button" disabled={busy} className={'choice yes' + (a.parentResponse === 'coming' ? ' active' : '')} onClick={() => a.parentResponse !== 'coming' && void send('coming')}>✅ Geleceğiz</button>
+        {!locked && <button type="button" disabled={busy} className={'choice no' + (a.parentResponse === 'not_coming' ? ' active' : '')} onClick={() => a.parentResponse !== 'not_coming' && setAsking(true)}>❌ Gelemeyeceğiz</button>}
+      </div>
+      {a.parentResponse === 'not_coming' && !asking && <div className="card-sub resp-no" style={{ marginTop: 6 }}>Gelemeyeceğinizi bildirdiniz{a.cancelReason ? ` · ${cancelReasonLabel(a.cancelReason)}` : ''}.</div>}
+      {locked && <LockedNotice />}
+      {asking && !locked && <CancelReasonPicker busy={busy} onPick={(r, n) => void send('not_coming', r, n)} onBack={() => setAsking(false)} />}
+    </>
   )
 }
 
@@ -90,13 +101,20 @@ export function CalendarScreen() {
   const [week, setWeek] = useState(() => mondayOf(new Date()))
   const [teacherFilter, setTeacherFilter] = useState('all')
   const [adding, setAdding] = useState(false)
+  const [view, setView] = useState<'all' | 'unconfirmed'>('all')
+  const now = useNow(60_000)
   if (!me) return null
 
   const canEdit = me.role === 'admin' || me.role === 'teacher'
   const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(week); d.setDate(d.getDate() + i); return ymd(d) })
   const sName = (id: string) => students.find(s => s.id === id)?.name ?? userById(id)?.name ?? '—'
   const teacherIds = [...new Set(appointments.map(a => a.teacherId))]
-  const inWeek = appointments.filter(a => a.date >= days[0] && a.date <= days[6] && (teacherFilter === 'all' || a.teacherId === teacherFilter))
+  const byTeacher = (a: Appointment) => teacherFilter === 'all' || a.teacherId === teacherFilter
+  // Teyitsiz: seansa 4 saat veya daha az kaldı, veli hâlâ yanıtlamadı (hafta seçiciden bağımsız, yalnızca yönetici)
+  const unconfirmed = me.role === 'admin' ? appointments.filter(a => isUnconfirmed(a, now) && byTeacher(a)) : []
+  const showUnconfirmed = view === 'unconfirmed' && me.role === 'admin'
+  const inWeek = showUnconfirmed ? unconfirmed : appointments.filter(a => a.date >= days[0] && a.date <= days[6] && byTeacher(a))
+  const shownDays = showUnconfirmed ? [...new Set(unconfirmed.map(a => a.date))].sort() : days
   const n = (st: ApptStatus) => inWeek.filter(a => a.status === st).length
   const move = (delta: number) => setWeek(w => { const d = new Date(w); d.setDate(d.getDate() + delta); return d })
   const mark = async (id: string, status: ApptStatus) => { try { await setApptStatus(id, status) } catch (e) { toast(e instanceof Error ? e.message : 'Kaydedilemedi.', 'error') } }
@@ -112,15 +130,17 @@ export function CalendarScreen() {
         </div>
         {canEdit && <button className="btn btn-primary" style={{ marginBottom: 10 }} onClick={() => setAdding(a => !a)}>{adding ? 'Formu kapat' : '➕ Randevu ekle'}</button>}
         {adding && <AddForm onDone={() => setAdding(false)} />}
+        {me.role === 'admin' && <Segmented value={view} onChange={setView} options={[{ value: 'all', label: 'Tüm randevular' }, { value: 'unconfirmed', label: `⏳ Teyitsiz (${unconfirmed.length})` }]} />}
         {(me.role === 'admin' || me.role === 'counselor') && (
           <select className="input" aria-label="Öğretmene göre" value={teacherFilter} onChange={e => setTeacherFilter(e.target.value)}>
             <option value="all">Tüm öğretmenler</option>
             {teacherIds.map(id => <option key={id} value={id}>{userById(id)?.name ?? id}</option>)}
           </select>
         )}
-        <div className="card-sub" style={{ marginBottom: 8 }}>Bu hafta: {inWeek.length} randevu · {n('attended')} geldi · {n('absent')} gelmedi · {n('excused')} mazeretli · {n('cancelled')} iptal</div>
-        {inWeek.length === 0 && <Empty icon="📅" title="Bu hafta randevu yok" hint={canEdit ? 'Yukarıdan randevu ekleyebilirsiniz.' : 'Öğretmen randevu eklediğinde burada görünür.'} />}
-        {days.map(day => {
+        {showUnconfirmed && <div className="card-sub" style={{ marginBottom: 8 }}>Seansa 4 saat veya daha az kaldı ve veli henüz yanıtlamadı: {inWeek.length} randevu. Velileri arayıp teyit alabilirsiniz.</div>}
+        {!showUnconfirmed && <div className="card-sub" style={{ marginBottom: 8 }}>Bu hafta: {inWeek.length} randevu · {n('attended')} geldi · {n('absent')} gelmedi · {n('excused')} mazeretli · {n('cancelled')} iptal</div>}
+        {inWeek.length === 0 && (showUnconfirmed ? <Empty icon="✅" title="Teyitsiz randevu yok" hint="Yaklaşan seansların hepsi yanıtlanmış." /> : <Empty icon="📅" title="Bu hafta randevu yok" hint={canEdit ? 'Yukarıdan randevu ekleyebilirsiniz.' : 'Öğretmen randevu eklediğinde burada görünür.'} />)}
+        {shownDays.map(day => {
           const list = inWeek.filter(a => a.date === day).sort((a, b) => a.time.localeCompare(b.time))
           if (list.length === 0) return null
           return (

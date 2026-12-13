@@ -87,6 +87,7 @@ html[data-theme='dark'] .week-card{background:linear-gradient(135deg,#153d2a,#10
 html[data-theme='dark'] .tpl-add{color:#b7c2d2}
 html[data-theme='dark'] .resp-yes{color:#aae8c2}
 html[data-theme='dark'] .resp-no{color:#f0a871}
+html[data-theme='dark'] .gate-card{background:#191f2e}
 html[data-theme='dark'] body{background:#080d19!important}
 html[data-theme='dark'] .header{background:#1d4ed8}
 html[data-theme='dark'] .input,html[data-theme='dark'] select.input,html[data-theme='dark'] textarea.input{background:#111a2e;color:var(--text);border-color:#334155}

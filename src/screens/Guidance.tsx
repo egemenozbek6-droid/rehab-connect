@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useStore } from '../store'
+import { CounselorAttention } from './Attention'
 import { Quick, Tiles, DashHero, todayLabel } from '../components/Dash'
 import { Avatar, Empty, Field, Header, Segmented, Sheet } from '../components/ui'
 import { fmtDate, currentMonthKey, monthKeyOf } from '../lib/dates'
@@ -182,6 +183,7 @@ export function CounselorHome({ onGo }: { onGo: (tab: 'archive' | 'guidance' | '
           { icon: '📋', label: 'Öğrenci dosyası', onClick: () => onGo('files') },
           { icon: '🆕', label: 'Öğrenci kaydı', onClick: () => onGo('register') },
         ]} />
+        <CounselorAttention />
         <Segmented value={view} onChange={setView} options={[{ value: 'follow', label: `Takip (${follow.length})` }, { value: 'nonote', label: `Kaydı olmayan (${noNote.length})` }]} />
         {view === 'follow' && (follow.length === 0 ? <Empty icon="✅" title="Bekleyen takip yok" /> : follow.slice(0, 10).map(g => <GuidanceItem key={g.id} g={g} studentName={nameOf(g.studentId)} canManage />))}
         {view === 'nonote' && (

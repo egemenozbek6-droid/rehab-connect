@@ -1,8 +1,11 @@
 import { useStore } from '../store'
 import { isLimited, teachersOf } from '../lib/access'
 import { MONTHLY_SESSION_LIMIT, currentMonthKey, monthKeyOf, ymd } from '../lib/dates'
+import { REPEAT_CANCEL_THRESHOLD, cancelReasonLabel, cancelsByStudent, isUnconfirmed, minutesUntil } from '../lib/apptRules'
+import { useNow } from '../lib/useNow'
+import type { Appointment, Student } from '../types'
 
-function Block({ icon, title, items, empty }: { icon: string; title: string; items: string[]; empty: string }) {
+export function Block({ icon, title, items, empty }: { icon: string; title: string; items: string[]; empty: string }) {
   return (
     <details className={'card attn' + (items.length === 0 ? ' attn-empty' : '')} open={items.length > 0 && items.length <= 3}>
       <summary className="card-title">{icon} {title} <span className={'badge ' + (items.length ? 'badge-orange' : 'badge-green')}>{items.length ? items.length : '✓'}</span></summary>
@@ -19,6 +22,7 @@ function Block({ icon, title, items, empty }: { icon: string; title: string; ite
 /** Müdür için "dikkat gerektirenler" ve öğretmen aylık özeti. */
 export function AttentionPanel() {
   const { users, students, sessions, messages, audit, lastLogins, appointments, userById } = useStore()
+  const now = useNow(60_000)
   const month = currentMonthKey()
   const active = students.filter(s => !s.archived)
   const monthly = sessions.filter(s => !s.archived && monthKeyOf(s.createdAt) === month)
@@ -81,6 +85,13 @@ export function AttentionPanel() {
     .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
     .map(a => `${active.find(s => s.id === a.studentId)?.name ?? '—'} · ${a.date.slice(8)}.${a.date.slice(5, 7)} ${a.time} · ${name(a.teacherId)}`)
 
+  // Seansa 4 saat veya daha az kaldı ve veli hâlâ yanıtlamadı (Takvim → "Teyitsiz" filtresiyle aynı kural)
+  const unconfirmed = appointments
+    .filter(a => isUnconfirmed(a, now))
+    .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
+    .map(a => `${active.find(s => s.id === a.studentId)?.name ?? '—'} · ${dayShort(a)} · ${name(a.teacherId)} · ${Math.max(minutesUntil(a, now), 0)} dk kaldı`)
+  const repeatCancel = repeatCancelItems(appointments, active)
+
   const lastLogin = (id: string) => lastLogins ? lastLogins[id] : audit.find(a => a.category === 'giris' && a.actorId === id && a.action.startsWith('Giri'))?.at
   const inactive = users
     .filter(u => u.role === 'parent' && !u.archived && active.some(s => s.parentId === u.id))
@@ -91,6 +102,8 @@ export function AttentionPanel() {
   // Dolu maddeler üstte; sorunsuz olanlar altta sönük ve sıkıştırılmış görünür.
   const blocks = [
     { icon: '💬', title: '48 saattir cevapsız veli mesajı', items: unanswered, empty: 'Cevap bekleyen veli mesajı yok.' },
+    { icon: '⏳', title: 'Teyitsiz seanslar (4 saat içinde, yanıt yok)', items: unconfirmed, empty: 'Yaklaşan seansların hepsi yanıtlanmış.' },
+    { icon: '🔁', title: 'Bu ay 2+ kez iptal eden öğrenciler', items: repeatCancel, empty: 'Bu ay sık iptal eden yok.' },
     { icon: '🙋', title: 'Gelemeyeceğini bildirenler (7 gün)', items: notComing, empty: 'Gelemeyeceğini bildiren yok.' },
     { icon: '🕒', title: '3 haftadır derse gelmeyenler', items: away, empty: 'Herkes son 3 haftada derse gelmiş.' },
     { icon: '📭', title: 'Bu ay hiç seansı girilmemiş', items: noSession, empty: 'Herkesin bu ay en az bir seansı var.' },
@@ -104,6 +117,33 @@ export function AttentionPanel() {
     <>
       <h3 className="section-heading">⚠️ Dikkat gerektirenler</h3>
       {blocks.map(b => <Block key={b.title} {...b} />)}
+    </>
+  )
+}
+
+const dayShort = (a: Appointment) => `${a.date.slice(8)}.${a.date.slice(5, 7)} ${a.time}`
+
+/** Takvim ayında 2+ kez "gelemeyeceğiz" diyen öğrenciler (yönetici ve rehberlik görür). */
+function repeatCancelItems(appointments: Appointment[], active: Student[]) {
+  const out: string[] = []
+  for (const [sid, list] of cancelsByStudent(appointments, ymd(new Date()).slice(0, 7))) {
+    if (list.length < REPEAT_CANCEL_THRESHOLD) continue
+    const s = active.find(x => x.id === sid)
+    if (!s) continue
+    const reasons = [...new Set(list.map(a => cancelReasonLabel(a.cancelReason)).filter(Boolean))].join(', ')
+    out.push(`${s.name}: bu ay ${list.length} kez iptal (${list.map(dayShort).join(', ')})${reasons ? ` · ${reasons}` : ''}`)
+  }
+  return out
+}
+
+/** Rehberlik paneli: aynı öğrenci bu ay 2+ kez iptal ettiyse burada görünür (yöneticide AttentionPanel'in içinde). */
+export function CounselorAttention() {
+  const { students, appointments } = useStore()
+  const items = repeatCancelItems(appointments, students.filter(s => !s.archived))
+  return (
+    <>
+      <h3 className="section-heading">⚠️ Dikkat gerektirenler</h3>
+      <Block icon="🔁" title="Bu ay 2+ kez iptal eden öğrenciler" items={items} empty="Bu ay sık iptal eden yok." />
     </>
   )
 }

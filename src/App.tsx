@@ -21,6 +21,7 @@ import { usePrivacy } from './privacy/privacyContext'
 import { ConsentGate } from './privacy/ConsentGate'
 import { PrivacyScreen } from './privacy/PrivacyScreen'
 import { MfaNudge } from './screens/Mfa'
+import { ApptConfirmGate } from './components/ApptConfirmGate'
 
 type Tab = 'register' | 'files' | 'calendar' | 'transfer' | 'guidance' | 'archive' | 'report' | 'home' | 'sessions' | 'session' | 'messages' | 'gallery' | 'manage' | 'audit' | 'profile' | 'bugs' | 'privacy'
 
@@ -101,6 +102,7 @@ function Shell() {
       </div>
 
       <MfaNudge onOpenProfile={() => open('profile')} />
+      {me.role === 'parent' && <ApptConfirmGate />}
       {me.role === 'parent' && tab === 'home' && <ParentHome go={next => open(next)} />}
       {me.role === 'parent' && tab === 'sessions' && <ParentSessions />}
       {me.role === 'teacher' && tab === 'home' && <TeacherHome onSession={id => open('session', id)} onMessage={id => open('messages', id)} onGo={t => open(t)} />}
