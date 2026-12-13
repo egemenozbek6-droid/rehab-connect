@@ -14,6 +14,7 @@ import type {
   Media,
   Message,
   Prepared,
+  RamReport,
   Session,
   Student,
   StudentForm,
@@ -49,6 +50,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [dmAll, setDmAll] = useState<DirectMessage[]>([])
   const [profilesAll, setProfilesAll] = useState<StudentForm[]>([])
   const [assessmentsAll, setAssessmentsAll] = useState<StudentForm[]>([])
+  const [ramAll, setRamAll] = useState<RamReport[]>([])
 
   const me = useMemo(() => users.find(u => u.id === meId && !u.archived) ?? null, [users, meId])
 
@@ -61,7 +63,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const myRole = u.find(x => x.id === session.data.session?.user.id)?.role
     const opts = myRole === 'admin' || myRole === 'counselor' ? { since: new Date(Date.now() - HISTORY_DAYS * 86_400_000).toISOString() } : undefined
     historyLoaded.current.clear()
-    const [st, se, ms, md, an, au, gd, ap, pf, asx, dm] = await Promise.all([
+    const canSeeRam = myRole === 'admin' || myRole === 'counselor'
+    const [st, se, ms, md, an, au, gd, ap, pf, asx, dm, rm] = await Promise.all([
       idb.getAll<Student>('students'),
       idb.getAll<Session>('sessions', opts),
       idb.getAll<Message>('messages', opts),
@@ -73,6 +76,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       idb.getAll<StudentForm>('profiles'),
       idb.getAll<StudentForm>('assessments'),
       idb.getAll<DirectMessage>('dm').catch(() => [] as DirectMessage[]), // tablo henüz kurulmadıysa uygulama bozulmasın
+      canSeeRam ? idb.getAll<RamReport>('ram').catch(() => [] as RamReport[]) : Promise.resolve([] as RamReport[]), // 013 kurulmadıysa uygulama bozulmasın
     ])
     setUsers(u)
     setStudents(st)
@@ -86,6 +90,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setDmAll(dm)
     setProfilesAll(pf)
     setAssessmentsAll(asx)
+    setRamAll(rm)
     const EPOCH = '1970-01-01T00:00:00.000Z'
     const newest = (rows: object[], key: 'updatedAt' | 'at') => rows.reduce<string>((m, r) => { const v = (r as Record<string, string | undefined>)[key]; return v && v > m ? v : m }, EPOCH)
     cursors.current = { sessions: newest(se, 'updatedAt'), messages: newest(ms, 'updatedAt'), media: newest(md, 'updatedAt'), announcements: newest(an, 'updatedAt'), guidance: newest(gd, 'updatedAt'), appointments: newest(ap, 'updatedAt'), audit: newest(au, 'at'), dm: newest(dm, 'updatedAt') }
@@ -178,17 +183,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   // Seyrek yenileme (5 dk): küçük ve nadir değişen tablolar
   const refreshSlow = useCallback(async () => {
-    const [u, st, pf, asx, ll] = await Promise.all([
+    const role = latest.current.me?.role
+    const [u, st, pf, asx, ll, rm] = await Promise.all([
       idb.getAll<User>('users'),
       idb.getAll<Student>('students'),
       idb.getAll<StudentForm>('profiles'),
       idb.getAll<StudentForm>('assessments'),
       fetchLastLogins(),
+      role === 'admin' || role === 'counselor' ? idb.getAll<RamReport>('ram').catch(() => null) : Promise.resolve(null),
     ])
     setUsers(u)
     setStudents(st)
     setProfilesAll(pf)
     setAssessmentsAll(asx)
+    if (rm) setRamAll(rm)
     setLastLogins(ll)
   }, [])
 
@@ -291,6 +299,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return profilesAll.filter(p => ids.has(p.studentId))
   }, [me, profilesAll, visibleStudents])
   const visibleAssessments = useMemo(() => (me && (me.role === 'admin' || me.role === 'counselor') ? assessmentsAll : []), [me, assessmentsAll])
+  const visibleRam = useMemo(() => (me && (me.role === 'admin' || me.role === 'counselor') ? ramAll : []), [me, ramAll])
   const visibleMedia = useMemo(() => filterFor(me, students, media), [me, students, media])
 
   const actionCtx: ActionContext = {
@@ -317,6 +326,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setDmAll,
     setProfilesAll,
     setAssessmentsAll,
+    setRamAll,
     log,
     requireMe,
     storeMedia,
@@ -341,6 +351,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     appointments: visibleAppointments,
     profiles: visibleProfiles,
     assessments: visibleAssessments,
+    ramReports: visibleRam,
     userById: id => users.find(u => u.id === id),
     studentById: id => visibleStudents.find(s => s.id === id),
     // Öğretmen bazlı aylık seans sayımı (çift branşlı öğrencilerde her öğretmen kendi 8 seans kotasını kullanır)

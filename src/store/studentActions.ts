@@ -4,7 +4,7 @@ import { cancelReasonLabel, isCancelLocked, minutesUntil } from '../lib/apptRule
 import { MAX_MODULES_PER_SESSION, MONTHLY_SESSION_LIMIT, currentMonthKey, monthKeyOf, ymd } from '../lib/dates'
 import { idb } from '../lib/idb'
 import { supabase } from '../lib/supabase'
-import type { Appointment, GuidanceNote, Message, Session, StudentForm } from '../types'
+import type { Appointment, GuidanceNote, Message, RamReport, Session, StudentForm } from '../types'
 import { canAccessStudent } from './helpers'
 import type { ActionContext, Store } from './types'
 
@@ -17,6 +17,8 @@ export function createStudentActions(
   | 'respondAppt'
   | 'saveProfile'
   | 'saveAssessment'
+  | 'saveRamReport'
+  | 'deleteRamReport'
   | 'addSession'
   | 'setHomeworkStatus'
   | 'addGuidance'
@@ -33,6 +35,7 @@ export function createStudentActions(
     setAppointmentsAll,
     setProfilesAll,
     setAssessmentsAll,
+    setRamAll,
     setGuidanceAll,
     log,
     requireMe,
@@ -125,6 +128,38 @@ export function createStudentActions(
       await idb.put('assessments', record)
       setAssessmentsAll(list => [...list.filter(a => a.id !== studentId), record])
       await log('rehberlik', 'Ön değerlendirme kaydedildi', student.name)
+    },
+
+    saveRamReport: async (studentId, input) => {
+      const user = requireMe()
+      if (user.role !== 'admin' && user.role !== 'counselor') throw new Error('RAM raporunu yalnızca müdür ve rehberlik düzenleyebilir.')
+      const student = students.find(s => s.id === studentId)
+      if (!student) throw new Error('Öğrenci bulunamadı.')
+      const isDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v))
+      if (!isDate(input.endDate)) throw new Error('RAM raporu bitiş tarihi zorunlu.')
+      const startDate = input.startDate?.trim() || undefined
+      if (startDate && !isDate(startDate)) throw new Error('Başlangıç tarihi geçersiz.')
+      if (startDate && startDate > input.endDate) throw new Error('Başlangıç tarihi bitiş tarihinden sonra olamaz.')
+      const note = input.note?.trim().slice(0, 300) || undefined
+      const record: RamReport = { studentId, startDate, endDate: input.endDate, modules: Array.from(new Set(input.modules)).slice(0, 30), note, updatedAt: new Date().toISOString() }
+      try {
+        await idb.put('ram', { ...record, id: studentId, updatedBy: user.id } as RamReport & { id: string })
+      } catch (e) {
+        if (/student_ram_reports|schema cache|does not exist/i.test(e instanceof Error ? e.message : '')) throw new Error("RAM raporu kurulmamış: '013_ram_reports.sql' dosyasını çalıştırın.")
+        throw e
+      }
+      setRamAll(list => [...list.filter(r => r.studentId !== studentId), record])
+      await log('rehberlik', 'RAM raporu kaydedildi', `${student.name} · bitiş ${input.endDate}`)
+    },
+
+    deleteRamReport: async studentId => {
+      const user = requireMe()
+      if (user.role !== 'admin' && user.role !== 'counselor') throw new Error('RAM raporunu yalnızca müdür ve rehberlik düzenleyebilir.')
+      const student = students.find(s => s.id === studentId)
+      const { error } = await supabase.from('student_ram_reports').delete().eq('student_id', studentId)
+      if (error) throw new Error(error.message)
+      setRamAll(list => list.filter(r => r.studentId !== studentId))
+      await log('rehberlik', 'RAM raporu silindi', student?.name ?? '')
     },
 
     addSession: async input => {

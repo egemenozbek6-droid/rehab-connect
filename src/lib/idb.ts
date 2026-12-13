@@ -2,7 +2,7 @@
 // Yetki kontrolünü sunucudaki RLS kuralları yapar; istemci yalnızca kendi görebildiği kayıtları alır.
 import { supabase } from './supabase'
 
-export const STORES = ['users', 'students', 'sessions', 'messages', 'media', 'blobs', 'audit', 'announcements', 'guidance', 'appointments', 'profiles', 'assessments', 'dm'] as const
+export const STORES = ['users', 'students', 'sessions', 'messages', 'media', 'blobs', 'audit', 'announcements', 'guidance', 'appointments', 'profiles', 'assessments', 'dm', 'ram'] as const
 export type StoreName = (typeof STORES)[number]
 
 type Row = Record<string, unknown>
@@ -95,6 +95,11 @@ export const idb = {
         const mine = links.filter(l => l.student_id === r.id).sort((a, b) => Number(b.is_primary) - Number(a.is_primary)).map(l => l.teacher_id as string)
         return { id: r.id, name: r.name, age: r.age, parentId: r.parent_id, teacherId: mine[0] ?? '', teacherIds: mine.slice(1), kind: r.kind, archived: r.archived }
       }) as T[]
+    }
+    if (store === 'ram') {
+      // 013 migration: yalnızca müdür ve rehber okuyabilir (RLS); diğer roller boş liste alır.
+      const rows = await fetchAll('student_ram_reports')
+      return rows.map(r => ({ studentId: r.student_id, startDate: r.start_date ?? undefined, endDate: r.end_date, modules: r.modules ?? [], note: r.note ?? undefined, updatedAt: iso(r.updated_at) })) as T[]
     }
     const formTable = FORM_TABLE[store]
     if (formTable) {
@@ -208,6 +213,11 @@ export const idb = {
       return
     }
     if (store === 'students') return putStudent(v as Row & { id: string; teacherId: string })
+    if (store === 'ram') {
+      const { error } = await supabase.from('student_ram_reports').upsert({ student_id: v.studentId, start_date: v.startDate || null, end_date: v.endDate, modules: v.modules ?? [], note: v.note || null, updated_by: v.updatedBy ?? null })
+      if (error) fail(error)
+      return
+    }
     if (store === 'users') {
       const { data, error } = await supabase.from('profiles').update({ name: v.name, phone: v.phone ?? null, title: v.title ?? null, archived: v.archived ?? false, role: v.role }).eq('id', v.id).select('id')
       if (error) fail(error)

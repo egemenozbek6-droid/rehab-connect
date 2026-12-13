@@ -3,7 +3,8 @@ import { isLimited, teachersOf } from '../lib/access'
 import { MONTHLY_SESSION_LIMIT, currentMonthKey, monthKeyOf, ymd } from '../lib/dates'
 import { REPEAT_CANCEL_THRESHOLD, cancelReasonLabel, cancelsByStudent, isUnconfirmed, minutesUntil } from '../lib/apptRules'
 import { useNow } from '../lib/useNow'
-import type { Appointment, Student } from '../types'
+import { ramAttention, ramLine } from '../lib/ram'
+import type { Appointment, RamReport, Student } from '../types'
 
 export function Block({ icon, title, items, empty }: { icon: string; title: string; items: string[]; empty: string }) {
   return (
@@ -21,7 +22,7 @@ export function Block({ icon, title, items, empty }: { icon: string; title: stri
 
 /** Müdür için "dikkat gerektirenler" ve öğretmen aylık özeti. */
 export function AttentionPanel() {
-  const { users, students, sessions, messages, audit, lastLogins, appointments, userById } = useStore()
+  const { users, students, sessions, messages, audit, lastLogins, appointments, userById, ramReports } = useStore()
   const now = useNow(60_000)
   const month = currentMonthKey()
   const active = students.filter(s => !s.archived)
@@ -91,6 +92,7 @@ export function AttentionPanel() {
     .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
     .map(a => `${active.find(s => s.id === a.studentId)?.name ?? '—'} · ${dayShort(a)} · ${name(a.teacherId)} · ${Math.max(minutesUntil(a, now), 0)} dk kaldı`)
   const repeatCancel = repeatCancelItems(appointments, active)
+  const ram = ramBlocks(ramReports, students, now)
 
   const lastLogin = (id: string) => lastLogins ? lastLogins[id] : audit.find(a => a.category === 'giris' && a.actorId === id && a.action.startsWith('Giri'))?.at
   const inactive = users
@@ -101,6 +103,7 @@ export function AttentionPanel() {
 
   // Dolu maddeler üstte; sorunsuz olanlar altta sönük ve sıkıştırılmış görünür.
   const blocks = [
+    ...ram,
     { icon: '💬', title: '48 saattir cevapsız veli mesajı', items: unanswered, empty: 'Cevap bekleyen veli mesajı yok.' },
     { icon: '⏳', title: 'Teyitsiz seanslar (4 saat içinde, yanıt yok)', items: unconfirmed, empty: 'Yaklaşan seansların hepsi yanıtlanmış.' },
     { icon: '🔁', title: 'Bu ay 2+ kez iptal eden öğrenciler', items: repeatCancel, empty: 'Bu ay sık iptal eden yok.' },
@@ -121,6 +124,17 @@ export function AttentionPanel() {
   )
 }
 
+/** RAM raporu süre takibi (müdür ve rehber): süresi dolanlar, 15 gün ve 45 gün içinde bitenler. */
+function ramBlocks(reports: RamReport[], students: Student[], now: number) {
+  const items = ramAttention(reports, students, now)
+  const of = (stage: string) => items.filter(i => i.stage === stage).map(ramLine)
+  return [
+    { icon: '📑', title: 'RAM raporu süresi dolmuş', items: of('expired'), empty: 'Süresi dolmuş RAM raporu yok.' },
+    { icon: '📑', title: 'RAM raporu 15 gün içinde bitiyor', items: of('d15'), empty: '15 gün içinde bitecek rapor yok.' },
+    { icon: '📑', title: 'RAM raporu 45 gün içinde bitiyor', items: of('d45'), empty: '45 gün içinde bitecek rapor yok.' },
+  ]
+}
+
 const dayShort = (a: Appointment) => `${a.date.slice(8)}.${a.date.slice(5, 7)} ${a.time}`
 
 /** Takvim ayında 2+ kez "gelemeyeceğiz" diyen öğrenciler (yönetici ve rehberlik görür). */
@@ -138,11 +152,14 @@ function repeatCancelItems(appointments: Appointment[], active: Student[]) {
 
 /** Rehberlik paneli: aynı öğrenci bu ay 2+ kez iptal ettiyse burada görünür (yöneticide AttentionPanel'in içinde). */
 export function CounselorAttention() {
-  const { students, appointments } = useStore()
+  const { students, appointments, ramReports } = useStore()
+  const now = useNow(60_000)
   const items = repeatCancelItems(appointments, students.filter(s => !s.archived))
+  const ram = ramBlocks(ramReports, students, now).sort((a, b) => Number(b.items.length > 0) - Number(a.items.length > 0))
   return (
     <>
       <h3 className="section-heading">⚠️ Dikkat gerektirenler</h3>
+      {ram.map(b => <Block key={b.title} {...b} />)}
       <Block icon="🔁" title="Bu ay 2+ kez iptal eden öğrenciler" items={items} empty="Bu ay sık iptal eden yok." />
     </>
   )

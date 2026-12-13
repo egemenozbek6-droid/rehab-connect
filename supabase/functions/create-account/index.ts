@@ -22,13 +22,30 @@ const phoneToEmail = (phone: string) => `${phone.replace(/\D/g, '').slice(-10)}@
 
 
 // ───────────── Toplu kayıt (Excel/CSV yükleme) ─────────────
-type BulkStudent = { line?: number; name?: string; age?: number | string; kind?: string; teacher?: string; teacher2?: string }
+type BulkRam = { start?: string; end?: string; modules?: string[] }
+type BulkStudent = { line?: number; name?: string; age?: number | string; kind?: string; teacher?: string; teacher2?: string; ram?: BulkRam }
 type BulkFamily = { name?: string; phone?: string; email?: string; students?: BulkStudent[] }
-type BulkResult = { name: string; username: string; password?: string; newParent: boolean; created: string[]; skipped: string[]; errors: string[] }
+type BulkResult = { name: string; username: string; password?: string; newParent: boolean; created: string[]; skipped: string[]; errors: string[]; ramSaved?: number }
 
 // Türkçe harf farkından bağımsız ad karşılaştırma ("Şahin" = "sahin")
 const nameKey = (v: string) => v.toLocaleLowerCase('tr-TR').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ı/g, 'i').replace(/[^a-z0-9]/g, '')
 const validEmail = (v: string) => /^\S+@\S+\.\S+$/.test(v)
+
+// RAM raporu (013_ram_reports.sql): yalnızca bitiş tarihi zorunlu; başlangıç ve modüller opsiyonel.
+const validYmd = (v: unknown): v is string => {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false
+  const y = Number(v.slice(0, 4))
+  const d = new Date(`${v}T00:00:00Z`)
+  return y >= 2000 && y <= 2100 && !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v
+}
+const cleanRam = (r: BulkRam | undefined): { start: string | null; end: string; modules: string[] } | { error: string } | null => {
+  if (!r) return null
+  if (!validYmd(r.end)) return { error: 'RAM bitiş tarihi geçersiz; RAM kaydı yazılmadı' }
+  if (r.start && !validYmd(r.start)) return { error: 'RAM başlangıç tarihi geçersiz; RAM kaydı yazılmadı' }
+  if (r.start && r.start > r.end) return { error: 'RAM başlangıç tarihi bitişten sonra olamaz; RAM kaydı yazılmadı' }
+  const modules = Array.from(new Set((Array.isArray(r.modules) ? r.modules : []).map(m => String(m ?? '').trim().slice(0, 80)).filter(Boolean))).slice(0, 30)
+  return { start: r.start || null, end: r.end, modules }
+}
 
 async function bulkCreateFamilies(admin: any, families: BulkFamily[]): Promise<BulkResult[]> {
   const str = (v: unknown, max = 200) => String(v ?? '').trim().slice(0, max)
@@ -63,7 +80,7 @@ async function bulkCreateFamilies(admin: any, families: BulkFamily[]): Promise<B
     const loginEmail = email || phoneToEmail(phone)
 
     // Öğrencileri doğrula
-    const valid: { name: string; age: number; kind: string; teacherIds: string[] }[] = []
+    const valid: { name: string; age: number; kind: string; teacherIds: string[]; ram: ReturnType<typeof cleanRam> }[] = []
     for (const s of (f.students ?? []).slice(0, 10)) {
       const label = `Satır ${s.line ?? '?'} (${str(s.name, 60) || 'adsız'})`
       const sName = str(s.name, 120)
@@ -76,7 +93,7 @@ async function bulkCreateFamilies(admin: any, families: BulkFamily[]): Promise<B
       const t2 = resolveTeacher(str(s.teacher2))
       if (t2.error) { res.errors.push(`${label}: 2. öğretmen için ${t2.error}`); continue }
       const kindRaw = nameKey(str(s.kind))
-      valid.push({ name: sName, age: Math.round(age), kind: kindRaw.startsWith('ozel') || kindRaw === 'private' ? 'private' : 'official', teacherIds: [...new Set([t1.id!, t2.id].filter(Boolean) as string[])] })
+      valid.push({ name: sName, age: Math.round(age), kind: kindRaw.startsWith('ozel') || kindRaw === 'private' ? 'private' : 'official', teacherIds: [...new Set([t1.id!, t2.id].filter(Boolean) as string[])], ram: cleanRam(s.ram) })
     }
     if (valid.length === 0) { res.errors.push('Eklenecek geçerli öğrenci kalmadığı için bu veli atlandı'); continue }
 
@@ -98,16 +115,32 @@ async function bulkCreateFamilies(admin: any, families: BulkFamily[]): Promise<B
       res.password = password
     }
 
-    const { data: have } = existing ? await admin.from('students').select('name').eq('parent_id', parentId) : { data: [] as any[] }
+    const { data: have } = existing ? await admin.from('students').select('id, name').eq('parent_id', parentId) : { data: [] as any[] }
     const haveKeys = new Set<string>((have ?? []).map((h: any) => nameKey(h.name)))
+    const haveIds = new Map<string, string>((have ?? []).map((h: any) => [nameKey(h.name), h.id as string]))
+    // RAM kaydı: öğrenci yeni de olsa, daha önce yüklenmiş de olsa (yeniden yükleme) tarihler güncellenir.
+    const saveRam = async (studentId: string, s: (typeof valid)[number]) => {
+      if (!s.ram) return
+      if ('error' in s.ram) { res.errors.push(`${s.name}: ${s.ram.error}`); return }
+      const { error: rErr } = await admin.from('student_ram_reports').upsert({ student_id: studentId, start_date: s.ram.start, end_date: s.ram.end, modules: s.ram.modules })
+      if (rErr) res.errors.push(`${s.name}: RAM raporu yazılamadı (${/student_ram_reports|schema cache|does not exist/i.test(rErr.message) ? "'013_ram_reports.sql' çalıştırılmamış" : rErr.message})`)
+      else res.ramSaved = (res.ramSaved ?? 0) + 1
+    }
     for (const s of valid) {
-      if (haveKeys.has(nameKey(s.name))) { res.skipped.push(s.name); continue }
+      if (haveKeys.has(nameKey(s.name))) {
+        res.skipped.push(s.name)
+        const existingId = haveIds.get(nameKey(s.name))
+        if (existingId) await saveRam(existingId, s)
+        continue
+      }
       const { data: st, error: sErr } = await admin.from('students').insert({ name: s.name, age: s.age, parent_id: parentId, kind: s.kind }).select('id').single()
       if (sErr || !st) { res.errors.push(`${s.name}: ${sErr?.message ?? 'öğrenci eklenemedi'}`); continue }
       const { error: lErr } = await admin.from('student_teachers').insert(s.teacherIds.map((t, i) => ({ student_id: st.id, teacher_id: t, is_primary: i === 0 })))
       if (lErr) { await admin.from('students').delete().eq('id', st.id); res.errors.push(`${s.name}: öğretmen atanamadı (${lErr.message})`); continue }
       haveKeys.add(nameKey(s.name))
+      haveIds.set(nameKey(s.name), st.id)
       res.created.push(s.name)
+      await saveRam(st.id, s)
     }
 
     // Yeni açılan veliye hiç öğrenci eklenemediyse hesabı da geri al (yetim hesap kalmasın)

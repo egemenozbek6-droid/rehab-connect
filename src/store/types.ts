@@ -10,6 +10,7 @@ import type {
   GuidanceKind,
   GuidanceNote,
   Media,
+  RamReport,
   Message,
   ModulePick,
   Prepared,
@@ -104,6 +105,10 @@ export type Store = {
   transferTeacher: (fromId: string, toId: string, studentIds?: string[]) => Promise<{ students: number; appointments: number }>
   profiles: StudentForm[]
   assessments: StudentForm[]
+  /** RAM raporları (yalnızca müdür ve rehber için dolu). */
+  ramReports: RamReport[]
+  saveRamReport: (studentId: string, input: { endDate: string; startDate?: string; modules: string[]; note?: string }) => Promise<void>
+  deleteRamReport: (studentId: string) => Promise<void>
   saveProfile: (studentId: string, fields: Record<string, string>) => Promise<void>
   saveAssessment: (studentId: string, fields: Record<string, string>) => Promise<void>
   changePassword: (current: string, next: string) => Promise<void>
@@ -151,6 +156,7 @@ export type ActionContext = {
   setDmAll: Dispatch<SetStateAction<DirectMessage[]>>
   setProfilesAll: Dispatch<SetStateAction<StudentForm[]>>
   setAssessmentsAll: Dispatch<SetStateAction<StudentForm[]>>
+  setRamAll: Dispatch<SetStateAction<RamReport[]>>
   log: LogFn
   requireMe: () => User
   storeMedia: StoreMediaFn

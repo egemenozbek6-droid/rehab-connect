@@ -151,6 +151,16 @@ export type Appointment = {
   archived?: boolean
 }
 
+/** RAM raporu (013 migration): yalnızca bitiş tarihi zorunlu. Okuma/yazma: müdür ve rehber. */
+export type RamReport = {
+  studentId: string
+  startDate?: string // YYYY-AA-GG
+  endDate: string // YYYY-AA-GG
+  modules: string[]
+  note?: string
+  updatedAt?: string
+}
+
 /** Öğrenci başına tek kayıt: genel bilgi formu ve rehberlik ön değerlendirmesi aynı yapıyı kullanır. */
 export type StudentForm = {
   id: string // = studentId

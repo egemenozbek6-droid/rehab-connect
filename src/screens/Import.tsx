@@ -5,11 +5,13 @@ import { downloadBlob } from '../lib/media'
 import { useToast } from '../lib/toastContext'
 import { readXlsx } from '../lib/xlsx'
 import { invokeAccount } from '../lib/accountApi'
+import { parseRamDate, parseRamModules } from '../lib/ram'
 
+// Son üç sütun (RAM) opsiyoneldir. Tarih: GG.AA.YYYY (Excel tarih hücresi de olur). Modüller: | ile ayrılır.
 const TEMPLATE = [
-  'Öğrenci Adı;Yaş;Veli Adı;Veli Telefon;Veli E-posta;Öğretmen;İkinci Öğretmen;Tür (resmi/özel)',
-  'Ali Demir;7;Ayşe Demir;0541 100 00 01;ayse.demir@mail.com;ogretmen@rehab.com;Mehmet Kaya;resmi',
-  'Zeynep Kara;5;Fatma Kara;0542 200 00 02;;Mehmet Kaya;;özel',
+  'Öğrenci Adı;Yaş;Veli Adı;Veli Telefon;Veli E-posta;Öğretmen;İkinci Öğretmen;Tür (resmi/özel);RAM Başlangıç;RAM Bitiş;RAM Modül',
+  'Ali Demir;7;Ayşe Demir;0541 100 00 01;ayse.demir@mail.com;ogretmen@rehab.com;Mehmet Kaya;resmi;01.09.2025;31.08.2027;Sosyal Beceriler|Matematik',
+  'Zeynep Kara;5;Fatma Kara;0542 200 00 02;;Mehmet Kaya;;özel;;15.06.2027;',
 ].join('\r\n')
 
 type ParsedRow = {
@@ -22,9 +24,13 @@ type ParsedRow = {
   teacher: string
   teacher2: string
   kind: string
+  ramStart: string
+  ramEnd: string
+  ramModules: string
 }
 
-type BulkStudent = { line: number; name: string; age: string; kind: string; teacher: string; teacher2?: string }
+type Ram = { start?: string; end?: string; modules?: string[] }
+type BulkStudent = { line: number; name: string; age: string; kind: string; teacher: string; teacher2?: string; ram?: Ram }
 type BulkFamily = { name: string; phone: string; email: string; students: BulkStudent[] }
 type BulkResult = {
   name: string
@@ -34,6 +40,7 @@ type BulkResult = {
   created: string[]
   skipped: string[]
   errors: string[]
+  ramSaved?: number
 }
 
 const norm = (t: string) =>
@@ -54,6 +61,9 @@ const ALIASES: Record<Exclude<keyof ParsedRow, 'line'>, string[]> = {
   teacher: ['ogretmen', 'ogretmenadi', 'ogretmeneposta', 'ogretmenepostasi', 'ogretmenemail'],
   teacher2: ['ikinciogretmen', 'ikinciogretmenadi', 'ikinciogretmeneposta', 'ikinciogretmenemail', '2ogretmen', '2ogretmeneposta'],
   kind: ['tur', 'turresmiozel', 'ogrencituru'],
+  ramStart: ['rambaslangic', 'rambaslangictarihi', 'ramraporubaslangic', 'ramraporubaslangictarihi'],
+  ramEnd: ['rambitis', 'rambitistarihi', 'ramraporubitis', 'ramraporubitistarihi'],
+  ramModules: ['rammodul', 'rammodulu', 'rammoduller', 'rammodulleri', 'ramegitimmodulleri'],
 }
 
 /** Excel'in "CSV" çıktısı (; veya ,) ve tırnaklı hücreleri okur. */
@@ -124,9 +134,25 @@ function tableToRows(table: string[][]): { rows: ParsedRow[]; missing: string[] 
       teacher: get(r, 'teacher'),
       teacher2: get(r, 'teacher2'),
       kind: get(r, 'kind'),
+      ramStart: get(r, 'ramStart'),
+      ramEnd: get(r, 'ramEnd'),
+      ramModules: get(r, 'ramModules'),
     })
   })
   return { rows, missing }
+}
+
+/** Satırdaki opsiyonel RAM kolonları. Bitiş yoksa kayıt yazılmaz; tarih okunamazsa uyarı döner (öğrenci yine yüklenir). */
+function ramOf(r: ParsedRow): { value?: Ram; warning?: string } {
+  const start = parseRamDate(r.ramStart)
+  const end = parseRamDate(r.ramEnd)
+  const modules = parseRamModules(r.ramModules)
+  if (!r.ramStart.trim() && !r.ramEnd.trim() && modules.length === 0) return {}
+  if (start === null) return { warning: `RAM Başlangıç okunamadı ("${r.ramStart}"); GG.AA.YYYY yazın` }
+  if (end === null) return { warning: `RAM Bitiş okunamadı ("${r.ramEnd}"); GG.AA.YYYY yazın` }
+  if (!end) return { warning: 'RAM Bitiş boş; bitiş tarihi zorunlu olduğu için RAM kaydı yazılmadı' }
+  if (start && start > end) return { warning: 'RAM Başlangıç, bitişten sonra olamaz; RAM kaydı yazılmadı' }
+  return { value: { ...(start ? { start } : {}), end, ...(modules.length ? { modules } : {}) } }
 }
 
 /** Aynı veliye ait kardeş satırlarını tek aile altında gruplar. */
@@ -143,6 +169,7 @@ function groupByFamily(rows: ParsedRow[]): BulkFamily[] {
     } else if (!fam.name && r.parentName.trim()) {
       fam.name = r.parentName.trim()
     }
+    const ram = ramOf(r)
     fam.students.push({
       line: r.line,
       name: r.studentName.trim(),
@@ -150,6 +177,7 @@ function groupByFamily(rows: ParsedRow[]): BulkFamily[] {
       kind: r.kind.trim(),
       teacher: r.teacher.trim(),
       ...(r.teacher2.trim() ? { teacher2: r.teacher2.trim() } : {}),
+      ...(ram.value ? { ram: ram.value } : {}),
     })
   })
   return Array.from(map.values())
@@ -169,6 +197,7 @@ type Summary = {
   students: number
   parents: number
   skipped: number
+  ram: number
   errors: string[]
   credentials: { parent: string; username: string; password: string; students: string }[]
 }
@@ -214,6 +243,7 @@ export function ImportSheet({ onClose }: { onClose: () => void }) {
     setProgress('')
     try {
       const families = groupByFamily(rows)
+      const ramWarnings = rows.flatMap(r => { const w = ramOf(r).warning; return w ? [`Satır ${r.line} (${r.studentName || 'adsız'}): ${w}`] : [] })
       const allResults: BulkResult[] = []
       const CHUNK = 25
 
@@ -233,7 +263,8 @@ export function ImportSheet({ onClose }: { onClose: () => void }) {
         students: allResults.reduce((n, r) => n + r.created.length, 0),
         parents: allResults.filter(r => r.newParent).length,
         skipped: allResults.reduce((n, r) => n + r.skipped.length, 0),
-        errors: allResults.flatMap(r => r.errors.map(err => (r.name ? `${r.name}: ${err}` : err))),
+        ram: allResults.reduce((n, r) => n + (r.ramSaved ?? 0), 0),
+        errors: [...ramWarnings, ...allResults.flatMap(r => r.errors.map(err => (r.name ? `${r.name}: ${err}` : err)))],
         credentials: allResults
           .filter(r => r.newParent && r.password)
           .map(r => ({
@@ -247,7 +278,7 @@ export function ImportSheet({ onClose }: { onClose: () => void }) {
       await reloadAll().catch(() => undefined) // listeler (öğrenci/veli) yeni kayıtları hemen göstersin
 
       setResult(summary)
-      toast(`${summary.students} öğrenci, ${summary.parents} yeni veli eklendi.`)
+      toast(`${summary.students} öğrenci, ${summary.parents} yeni veli eklendi${summary.ram ? `, ${summary.ram} RAM raporu işlendi` : ''}.`)
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Yükleme başarısız.', 'error')
     } finally {
@@ -299,6 +330,8 @@ export function ImportSheet({ onClose }: { onClose: () => void }) {
   }
 
   const familyCount = rows ? groupByFamily(rows).length : 0
+  const ramCount = rows ? rows.filter(r => ramOf(r).value).length : 0
+  const ramBad = rows ? rows.filter(r => ramOf(r).warning).length : 0
 
   return (
     <Sheet title="Toplu öğrenci yükleme" onClose={onClose}>
@@ -307,7 +340,7 @@ export function ImportSheet({ onClose }: { onClose: () => void }) {
           <p className="card-sub" style={{ marginBottom: 10 }}>
             Excel (<strong>.xlsx</strong>) veya <strong>CSV</strong> dosyanızı seçin. Veli için <strong>telefon</strong> veya{' '}
             <strong>e-posta</strong> yeterlidir; aynı veliye ait kardeşler otomatik birleştirilir. Öğretmenler ad veya e-posta
-            ile eşleşir.
+            ile eşleşir. RAM raporu için isteğe bağlı <strong>RAM Başlangıç</strong>, <strong>RAM Bitiş</strong> (GG.AA.YYYY) ve <strong>RAM Modül</strong> (birden çoksa <strong>|</strong> ile ayırın) sütunları eklenebilir; mevcut öğrencilerin RAM tarihleri de bu dosyayla güncellenir.
           </p>
           <button
             className="btn btn-outline btn-sm"
@@ -335,6 +368,7 @@ export function ImportSheet({ onClose }: { onClose: () => void }) {
               <p className="card-sub" style={{ marginTop: 8 }}>
                 <strong>{fileName}</strong>: <strong>{rows.length}</strong> öğrenci ({familyCount} veli) okundu. İlk satır:{' '}
                 {rows[0].studentName} · {rows[0].parentName}
+                {(ramCount > 0 || ramBad > 0) && <><br />RAM raporu olan satır: <strong>{ramCount}</strong>{ramBad > 0 && <> · okunamayan/eksik RAM satırı: <strong>{ramBad}</strong> (yükleme sonunda listelenir)</>}</>}
               </p>
               <button className="btn btn-primary" disabled={busy} onClick={run}>
                 {busy ? `Yükleniyor… ${progress}` : `${rows.length} öğrenciyi sisteme yükle`}
@@ -354,6 +388,12 @@ export function ImportSheet({ onClose }: { onClose: () => void }) {
               <span>Yeni veli</span>
               <strong>{result.parents}</strong>
             </div>
+            {result.ram > 0 && (
+              <div className="tile tile-b">
+                <span>RAM raporu</span>
+                <strong>{result.ram}</strong>
+              </div>
+            )}
           </div>
           {result.skipped > 0 && <p className="card-sub">{result.skipped} öğrenci zaten kayıtlı olduğu için atlandı.</p>}
           {result.errors.length > 0 && (
