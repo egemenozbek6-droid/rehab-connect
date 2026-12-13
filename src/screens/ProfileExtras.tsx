@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useStore } from '../store'
 import { Field } from '../components/ui'
 import { applyTextSize, getTextSize, type TextSize } from '../lib/textSize'
+import { getThemePref, setThemePref, type ThemePref } from '../lib/theme'
 import { useToast } from '../lib/toastContext'
 
 export function PasswordCard() {
@@ -56,6 +57,22 @@ export function TextSizeCard() {
       <div className="segmented" style={{ marginTop: 10, marginBottom: 0 }}>
         {([['normal', 'Normal'], ['large', 'Büyük'], ['xl', 'Çok büyük']] as const).map(([v, label]) => (
           <button key={v} className={size === v ? 'active' : ''} aria-pressed={size === v} onClick={() => pick(v)}>{label}</button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+export function ThemeCard() {
+  const [pref, setPref] = useState<ThemePref>(getThemePref)
+  const pick = (p: ThemePref) => { setPref(p); setThemePref(p) }
+  return (
+    <div className="card">
+      <div className="card-title">🌙 Görünüm</div>
+      <div className="card-sub">Açık, koyu veya telefonunuzun ayarını izleyen otomatik görünüm (bu cihaza kaydedilir).</div>
+      <div className="segmented" style={{ marginTop: 10, marginBottom: 0 }}>
+        {([['light', '☀️ Açık'], ['dark', '🌙 Koyu'], ['auto', '📱 Otomatik']] as const).map(([v, label]) => (
+          <button key={v} className={pref === v ? 'active' : ''} aria-pressed={pref === v} onClick={() => pick(v)}>{label}</button>
         ))}
       </div>
     </div>

@@ -4,7 +4,7 @@ import { useNav } from '../lib/navContext'
 import { useStore } from '../store'
 import { Avatar, Header, roleName } from '../components/ui'
 import { BugReportSheet } from '../components/BugReport'
-import { InstallHelp, PasswordCard, TextSizeCard } from './ProfileExtras'
+import { InstallHelp, PasswordCard, TextSizeCard, ThemeCard } from './ProfileExtras'
 import { NotificationsCard } from './Notifications'
 import { MfaCard } from './Mfa'
 
@@ -49,6 +49,7 @@ export function ProfileScreen() {
         <NotificationsCard />
         <MfaCard />
         <PasswordCard />
+        <ThemeCard />
         <TextSizeCard />
         <InstallHelp />
 

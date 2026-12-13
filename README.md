@@ -65,3 +65,6 @@ Profil → İki adımlı doğrulama'dan (Google/Microsoft Authenticator). Yönet
 ## Henüz yapılmayanlar
 - Sentry vb. otomatik hata izleme (uygulamadaki "Sorun / istek" bildirimi var); Supabase'te günlük yedek için Pro plan gerekir.
 - Medya erişimi: dosyalar özel kovadan oturumlu istemciyle indirilir (kova kuralları RLS ile denetler); ayrıca imzalı bağlantı kullanılmıyor.
+
+## Koyu tema
+Profil → Görünüm: Açık / Koyu / Otomatik (cihaza kaydedilir, varsayılan Açık). `src/dark.css` index.css ve styles.css'teki açık renklerden otomatik üretilir: stilleri değiştirince `python3 scripts/gen-dark.py` ile yeniden üretin; elle ince ayarlar `scripts/gen-dark.py` içindeki `tail` bölümünde durur. Yazdırma/PDF her zaman açık renkli kalır.
