@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useBackLayer } from '../lib/backLayer'
 import { useStore } from '../store'
 import { Empty, Header, Segmented } from '../components/ui'
 import { SessionCard } from '../components/SessionCard'
@@ -10,6 +11,8 @@ export function ArchiveScreen({ onAddStudent }: { onAddStudent?: () => void }) {
   const { me, users, students, sessions, media, userById, loadStudentHistory } = useStore()
   const [teacherId, setTeacherId] = useState<string | null>(null)
   const [studentId, setStudentId] = useState<string | null>(null)
+  useBackLayer(!!teacherId, () => { setTeacherId(null); setQ('') })
+  useBackLayer(!!studentId, () => { setStudentId(null); setBranch('all') })
   useEffect(() => { if (studentId) void loadStudentHistory(studentId) }, [studentId, loadStudentHistory])
   const [branch, setBranch] = useState('all')
   const [q, setQ] = useState('')

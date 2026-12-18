@@ -1,4 +1,5 @@
 import { isPhoneAccount } from '../lib/phoneLogin'
+import { useBackLayer } from '../lib/backLayer'
 import { useState } from 'react'
 import { useStore } from '../store'
 import { useToast } from '../lib/toastContext'
@@ -212,6 +213,7 @@ export function StudentFileScreen({ initialStudentId }: { initialStudentId: stri
   const { me, students, profiles, assessments, ramReports, userById, saveProfile, saveAssessment } = useStore()
   const [q, setQ] = useState('')
   const [id, setId] = useState<string | null>(initialStudentId)
+  useBackLayer(!!id, () => setId(null))
   const [view, setView] = useState<'info' | 'ram' | 'assess'>('info')
   if (!me) return null
   const canEdit = me.role === 'admin' || me.role === 'counselor'

@@ -1,4 +1,5 @@
 import { APP_SHORT } from '../lib/brand'
+import { useBackLayer } from '../lib/backLayer'
 import { useStore } from '../store'
 import { useNav } from '../lib/navContext'
 import { useEffect, type ReactNode } from 'react'
@@ -61,6 +62,7 @@ export function Empty({ icon, title, hint }: { icon: string; title: string; hint
 }
 
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  useBackLayer(true, onClose)
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose() }
     window.addEventListener('keydown', onKey)

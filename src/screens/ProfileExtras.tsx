@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { PasswordInput } from '../components/PasswordInput'
 import { useStore } from '../store'
 import { Field } from '../components/ui'
 import { applyTextSize, getTextSize, type TextSize } from '../lib/textSize'
@@ -33,9 +34,9 @@ export function PasswordCard() {
         <button className="btn btn-outline" style={{ marginTop: 10 }} onClick={() => setOpen(true)}>Şifremi değiştir</button>
       ) : (
         <div style={{ marginTop: 8 }}>
-          <Field label="Mevcut şifre"><input className="input" type="password" autoComplete="current-password" value={current} onChange={e => setCurrent(e.target.value)} /></Field>
-          <Field label="Yeni şifre (en az 6 karakter)"><input className="input" type="password" autoComplete="new-password" value={next} onChange={e => setNext(e.target.value)} /></Field>
-          <Field label="Yeni şifre (tekrar)"><input className="input" type="password" autoComplete="new-password" value={again} onChange={e => setAgain(e.target.value)} /></Field>
+          <Field label="Mevcut şifre"><PasswordInput autoComplete="current-password" value={current} onChange={setCurrent} /></Field>
+          <Field label="Yeni şifre (en az 6 karakter)"><PasswordInput autoComplete="new-password" value={next} onChange={setNext} /></Field>
+          <Field label="Yeni şifre (tekrar)"><PasswordInput autoComplete="new-password" value={again} onChange={setAgain} /></Field>
           {error && <p className="form-warning" role="alert">{error}</p>}
           <div className="btn-row">
             <button className="btn btn-primary btn-sm" disabled={busy || !current || !next} onClick={submit}>{busy ? 'Kaydediliyor…' : 'Kaydet'}</button>

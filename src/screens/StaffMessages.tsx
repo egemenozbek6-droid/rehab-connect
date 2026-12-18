@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useBackLayer } from '../lib/backLayer'
 import { useStore } from '../store'
 import { useToast } from '../lib/toastContext'
 import { Avatar, Empty, Header, Segmented, roleName } from '../components/ui'
@@ -12,6 +13,7 @@ export function StaffMessages({ onSwitch }: { onSwitch: (v: View) => void }) {
   const { me, users, directMessages, directUnread, userById, sendDirect, markDirectRead } = useStore()
   const toast = useToast()
   const [partner, setPartner] = useState<string | null>(null)
+  useBackLayer(!!partner, () => setPartner(null))
   const [picking, setPicking] = useState(false)
   const [pick, setPick] = useState('')
   const [text, setText] = useState('')

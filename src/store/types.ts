@@ -86,6 +86,9 @@ export type Store = {
   unreadCount: (studentId?: string, channel?: 'parent' | 'staff') => number
   login: (email: string, password: string, mfaCode?: string) => Promise<void>
   logout: () => Promise<void>
+  /** Açılışta veri yüklenemediyse hata metni (oturum açık kalır); retryBoot yeniden dener. */
+  bootError: string | null
+  retryBoot: () => void
   addSession: (input: SessionInput) => Promise<Session>
   setHomeworkStatus: (sessionId: string, status: 'done' | 'not_done') => Promise<void>
   sendMessage: (input: { studentId: string; text: string; files: Prepared[]; toTeacherId?: string; channel?: 'staff'; staffTeacherId?: string }) => Promise<void>

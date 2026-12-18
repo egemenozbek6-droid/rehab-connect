@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useStore } from '../store'
 import { InstallHelp } from './ProfileExtras'
+import { PasswordInput } from '../components/PasswordInput'
 import { APP_NAME, APP_SHORT, APP_TAGLINE } from '../lib/brand'
 
 export function LoginScreen() {
@@ -39,7 +40,7 @@ export function LoginScreen() {
       <label className="label" htmlFor="email">E-posta veya telefon</label>
       <input id="email" className="input" type="text" inputMode="email" autoCapitalize="none" autoComplete="username" value={email} onChange={event => setEmail(event.target.value)} />
       <label className="label" htmlFor="password">Şifre</label>
-      <input id="password" className="input" type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && email && password) void submit() }} />
+      <PasswordInput id="password" autoComplete="current-password" value={password} onChange={setPassword} onKeyDown={event => { if (event.key === 'Enter' && email && password) void submit() }} />
       {needCode && (
         <>
           <label className="label" htmlFor="mfa">Doğrulama kodu (6 hane)</label>

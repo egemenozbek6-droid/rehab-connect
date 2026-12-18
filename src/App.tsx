@@ -22,6 +22,8 @@ import { ConsentGate } from './privacy/ConsentGate'
 import { PrivacyScreen } from './privacy/PrivacyScreen'
 import { MfaNudge } from './screens/Mfa'
 import { ApptConfirmGate } from './components/ApptConfirmGate'
+import { ErrorBoundary } from './components/ErrorBoundary'
+import { supabase } from './lib/supabase'
 
 type Tab = 'register' | 'files' | 'calendar' | 'transfer' | 'guidance' | 'archive' | 'report' | 'home' | 'sessions' | 'session' | 'messages' | 'gallery' | 'manage' | 'audit' | 'profile' | 'bugs' | 'privacy'
 
@@ -35,7 +37,7 @@ function Clock() {
 }
 
 function Shell() {
-  const { ready, me, unreadCount, directUnread } = useStore()
+  const { ready, me, unreadCount, directUnread, bootError, retryBoot } = useStore()
   const { missing } = usePrivacy()
   const [tab, setTab] = useState<Tab>('home')
   const [focusStudent, setFocusStudent] = useState<string | null>(null)
@@ -44,10 +46,36 @@ function Shell() {
   useEffect(() => {
     setTab('home')
     setFocusStudent(null)
+    window.history.replaceState({ tab: 'home', student: null }, '')
   }, [meId])
+
+  // Telefonun geri tuşu: önceki sekmeye döner, uygulamadan çıkmaz (sekme geçişleri tarayıcı geçmişine yazılır)
+  useEffect(() => {
+    const onPop = (e: PopStateEvent) => {
+      const st = e.state as { tab?: Tab; student?: string | null } | null
+      setTab(st?.tab ?? 'home')
+      setFocusStudent(st?.student ?? null)
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
 
   if (!ready) {
     return <div className="boot">Yükleniyor…</div>
+  }
+  if (!me && bootError) {
+    return (
+      <div className="boot" style={{ padding: 24, textAlign: 'center' }}>
+        <div>
+          <p><strong>Bağlantı kurulamadı</strong></p>
+          <p className="card-sub" style={{ margin: '6px 0 14px' }}>İnternet bağlantınızı kontrol edip tekrar deneyin. Oturumunuz açık, çıkış yapılmadı.</p>
+          <div className="btn-row" style={{ justifyContent: 'center' }}>
+            <button className="btn btn-primary" onClick={retryBoot}>Tekrar dene</button>
+            <button className="btn btn-outline" onClick={() => { void supabase.auth.signOut().finally(() => window.location.reload()) }}>Farklı hesapla gir</button>
+          </div>
+        </div>
+      </div>
+    )
   }
   if (!me) {
     return <LoginScreen />
@@ -57,6 +85,7 @@ function Shell() {
   if (missing) return <ConsentGate />
 
   const open = (next: Tab, studentId: string | null = null) => {
+    if (next !== tab || studentId !== focusStudent) window.history.pushState({ tab: next, student: studentId }, '')
     setFocusStudent(studentId)
     setTab(next)
   }
@@ -102,6 +131,7 @@ function Shell() {
       </div>
 
       <MfaNudge onOpenProfile={() => open('profile')} />
+      <ErrorBoundary resetKey={tab + (focusStudent ?? '')}>
       {me.role === 'parent' && <ApptConfirmGate />}
       {me.role === 'parent' && tab === 'home' && <ParentHome go={next => open(next)} />}
       {me.role === 'parent' && tab === 'sessions' && <ParentSessions />}
@@ -123,6 +153,7 @@ function Shell() {
       {tab === 'report' && <ReportScreen />}
       {tab === 'profile' && <ProfileScreen />}
       {tab === 'privacy' && <PrivacyScreen />}
+      </ErrorBoundary>
 
       <nav className={'bottom-nav' + (nav.length >= 5 ? ' nav-5' : '')} aria-label="Ana menü">
         {nav.map(item => (

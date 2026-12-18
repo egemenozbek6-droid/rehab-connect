@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { useBackLayer } from '../lib/backLayer'
 import { useStore } from '../store'
 import { Avatar, Empty, Header, Segmented } from '../components/ui'
 import { teachersOf } from '../lib/access'
@@ -24,6 +25,7 @@ export function MessagesScreen({ focusStudentId }: { focusStudentId: string | nu
   const [view, setView] = useState<'students' | 'staff'>('students')
   const [shown, setShown] = useState(50)
   const [openId, setOpenId] = useState<string | null>(focusStudentId)
+  useBackLayer(!!openId, () => setOpenId(null))
   const [query, setQuery] = useState('')
   const [scope, setScope] = useState<'all' | 'unread' | 'staff'>('all')
   const [teacherFilter, setTeacherFilter] = useState('all')

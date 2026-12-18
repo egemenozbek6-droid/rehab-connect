@@ -51,6 +51,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [profilesAll, setProfilesAll] = useState<StudentForm[]>([])
   const [assessmentsAll, setAssessmentsAll] = useState<StudentForm[]>([])
   const [ramAll, setRamAll] = useState<RamReport[]>([])
+  const [bootAttempt, setBootAttempt] = useState(0)
+  const [bootError, setBootError] = useState<string | null>(null)
+  const retryBoot = useCallback(() => { setBootError(null); setReady(false); setBootAttempt(n => n + 1) }, [])
 
   const me = useMemo(() => users.find(u => u.id === meId && !u.archived) ?? null, [users, meId])
 
@@ -158,7 +161,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     } finally {
       refreshing.current = false
     }
-  }, [loadAll])
+  }, [loadAll, bootAttempt])
 
   // Yönetici/rehber bir öğrenciyi açınca o öğrencinin 90 günden eski kayıtlarını da getirir.
   const loadStudentHistory = useCallback(async (studentId: string) => {
@@ -212,6 +215,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           if (!cancelled && u.some(x => x.id === id && !x.archived)) setMeId(id)
           else await supabase.auth.signOut()
         }
+      } catch (e) {
+        // Oturum açıkken veri yüklenemedi (bağlantı): giriş ekranı değil, "tekrar dene" ekranı gösterilir
+        if (!cancelled) setBootError(e instanceof Error && e.message ? e.message : 'Bağlantı kurulamadı.')
       } finally {
         if (!cancelled) setReady(true)
       }
@@ -334,6 +340,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const store: Store = {
     ready,
+    bootError,
+    retryBoot,
     me,
     users: me?.role === 'admin' || me?.role === 'counselor' || me?.role === 'teacher' ? users : [],
     students: visibleStudents,
