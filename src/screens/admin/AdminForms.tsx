@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { CategoryPicker } from '../../components/CategoryPicker'
 import { useStore } from '../../store'
 import { Avatar, Field, Sheet } from '../../components/ui'
 import { isPhoneAccount, loginName } from '../../lib/phoneLogin'
@@ -132,6 +133,7 @@ export function StudentForm({ existing, onClose }: { existing?: Student; onClose
   const [teacherId, setTeacherId] = useState(existing?.teacherId ?? teachers[0]?.id ?? '')
   const [kind, setKind] = useState<'official' | 'private'>(existing?.kind ?? 'official')
   const [teacherId2, setTeacherId2] = useState(existing?.teacherIds?.[0] ?? '')
+  const [cats, setCats] = useState<string[]>(existing?.categories ?? [])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -139,7 +141,7 @@ export function StudentForm({ existing, onClose }: { existing?: Student; onClose
     setBusy(true)
     setError('')
     try {
-      await saveStudent({ id: existing?.id, name, age: Number(age), parentId, teacherId, teacherIds: teacherId2 ? [teacherId2] : [], kind })
+      await saveStudent({ id: existing?.id, name, age: Number(age), parentId, teacherId, teacherIds: teacherId2 ? [teacherId2] : [], kind, categories: cats })
       toast(existing ? 'Öğrenci güncellendi.' : 'Öğrenci eklendi.')
       onClose()
     } catch (e) {
@@ -172,6 +174,7 @@ export function StudentForm({ existing, onClose }: { existing?: Student; onClose
           <option value="private">Özel (seans sınırı yok)</option>
         </select>
       </Field>
+      <Field label="Aldığı dersler (seans formunda yalnızca bunlar görünür)"><CategoryPicker value={cats} onChange={setCats} /></Field>
       {error && <p className="form-warning" role="alert">{error}</p>}
       <button className="btn btn-primary" disabled={busy || parents.length === 0 || teachers.length === 0} onClick={submit}>{busy ? 'Kaydediliyor…' : 'Kaydet'}</button>
     </Sheet>

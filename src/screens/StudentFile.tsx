@@ -6,8 +6,10 @@ import { Empty, Header, Segmented } from '../components/ui'
 import { kindLabel, teachersOf } from '../lib/access'
 import { fmtDate } from '../lib/dates'
 import { moduleCatalog } from '../lib/catalog'
+import { CategoryPicker } from '../components/CategoryPicker'
+import { categoryShort, studentCategories } from '../lib/categories'
 import { fmtRamDate, ramDaysLeft, ramLabel, ramStage } from '../lib/ram'
-import type { RamReport, StudentForm } from '../types'
+import type { RamReport, Student, StudentForm } from '../types'
 
 type Field = { key: string; label: string; kind: 'text' | 'date' | 'tel' | 'area' | 'select'; options?: string[] }
 
@@ -81,6 +83,40 @@ function FormCard({ title, note, fields, record, canEdit, onSave }: { title: str
                 : <input id={'f-' + f.key} className="input" type={f.kind} value={values[f.key] ?? ''} onChange={e => setValues(v => ({ ...v, [f.key]: e.target.value }))} />}
             </div>
           ))}
+          <div className="btn-row" style={{ marginTop: 10 }}>
+            <button className="btn btn-primary" disabled={busy} onClick={save}>{busy ? 'Kaydediliyor…' : 'Kaydet'}</button>
+            <button className="btn btn-outline" onClick={() => setEditing(false)}>Vazgeç</button>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+/** Öğrencinin aldığı dersler: öğretmenin seans formundaki kategori listesini belirler. */
+function CategoryCard({ student }: { student: Student }) {
+  const { setStudentCategories } = useStore()
+  const toast = useToast()
+  const current = studentCategories(student)
+  const [editing, setEditing] = useState(false)
+  const [value, setValue] = useState<string[]>(current)
+  const [busy, setBusy] = useState(false)
+  const save = async () => {
+    setBusy(true)
+    try { await setStudentCategories(student.id, value); setEditing(false); toast('Öğrencinin dersleri kaydedildi.') } catch (e) { toast(e instanceof Error ? e.message : 'Kaydedilemedi.', 'error') } finally { setBusy(false) }
+  }
+  return (
+    <div className="card">
+      <div className="card-title">Aldığı dersler</div>
+      <div className="card-sub">Öğretmen seans girerken kategori listesinde yalnızca bunlar görünür. Boşsa tüm kategoriler görünür.</div>
+      {!editing ? (
+        <>
+          <div className="card-sub" style={{ marginTop: 6 }}>{current.length ? current.map(categoryShort).join(' · ') : '⚪ Tanımlanmamış (tüm kategoriler görünüyor)'}</div>
+          <button className="btn btn-primary" style={{ marginTop: 10 }} onClick={() => { setValue(current); setEditing(true) }}>✏️ Düzenle</button>
+        </>
+      ) : (
+        <>
+          <CategoryPicker value={value} onChange={setValue} />
           <div className="btn-row" style={{ marginTop: 10 }}>
             <button className="btn btn-primary" disabled={busy} onClick={save}>{busy ? 'Kaydediliyor…' : 'Kaydet'}</button>
             <button className="btn btn-outline" onClick={() => setEditing(false)}>Vazgeç</button>
@@ -195,6 +231,7 @@ export function StudentFileScreen({ initialStudentId }: { initialStudentId: stri
             <div className="card-sub">Veli: {parent?.name ?? '—'}{parent?.phone ? ` · ${parent.phone}` : ''}{parent?.email && !isPhoneAccount(parent.email) ? ` · ${parent.email}` : ''}</div>
             <div className="card-sub">Öğretmenler: {teachersOf(student).map(t => userById(t)?.name).filter(Boolean).join(', ') || '—'}</div>
           </div>
+          {canEdit && <CategoryCard key={student.id} student={student} />}
           {canEdit && <Segmented value={view} onChange={setView} options={[{ value: 'info', label: 'Genel bilgi' }, { value: 'ram', label: '📑 RAM' }, { value: 'assess', label: '🔒 Ön değerlendirme' }]} />}
           {canEdit && view === 'ram' ? <RamCard key={student.id} studentId={student.id} report={ramReports.find(r => r.studentId === student.id)} />
             : view === 'info' || !canEdit

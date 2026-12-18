@@ -4,6 +4,8 @@ import { cancelReasonLabel, isCancelLocked, minutesUntil } from '../lib/apptRule
 import { MAX_MODULES_PER_SESSION, MONTHLY_SESSION_LIMIT, currentMonthKey, monthKeyOf, ymd } from '../lib/dates'
 import { idb } from '../lib/idb'
 import { supabase } from '../lib/supabase'
+import { invokeAccount } from '../lib/accountApi'
+import { CATEGORY_NAMES } from '../lib/categories'
 import type { Appointment, GuidanceNote, Message, RamReport, Session, StudentForm } from '../types'
 import { canAccessStudent } from './helpers'
 import type { ActionContext, Store } from './types'
@@ -18,6 +20,7 @@ export function createStudentActions(
   | 'saveProfile'
   | 'saveAssessment'
   | 'saveRamReport'
+  | 'setStudentCategories'
   | 'deleteRamReport'
   | 'addSession'
   | 'setHomeworkStatus'
@@ -26,6 +29,7 @@ export function createStudentActions(
 > {
   const {
     students,
+    setStudents,
     visibleStudents,
     appointmentsAll,
     guidanceAll,
@@ -150,6 +154,14 @@ export function createStudentActions(
       }
       setRamAll(list => [...list.filter(r => r.studentId !== studentId), record])
       await log('rehberlik', 'RAM raporu kaydedildi', `${student.name} · bitiş ${input.endDate}`)
+    },
+
+    setStudentCategories: async (studentId, categories) => {
+      const user = requireMe()
+      if (user.role !== 'admin' && user.role !== 'counselor') throw new Error('Öğrencinin derslerini yalnızca müdür ve rehberlik düzenleyebilir.')
+      const list = Array.from(new Set(categories)).filter(c => CATEGORY_NAMES.includes(c))
+      await invokeAccount({ action: 'setStudentCategories', studentId, categories: list })
+      setStudents(all => all.map(s => (s.id === studentId ? { ...s, categories: list } : s)))
     },
 
     deleteRamReport: async studentId => {

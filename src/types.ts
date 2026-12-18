@@ -18,6 +18,8 @@ export type Student = {
   teacherId: string
   teacherIds?: string[]
   kind?: 'official' | 'private'
+  /** Öğrencinin aldığı dersler (kategori adları). Boş/yok = tanımlanmamış. */
+  categories?: string[]
   archived?: boolean
 }
 

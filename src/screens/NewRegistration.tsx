@@ -5,6 +5,7 @@ import { useToast } from '../lib/toastContext'
 import { Header, Segmented } from '../components/ui'
 import { APP_NAME } from '../lib/brand'
 import { ImportSheet } from './Import'
+import { CategoryPicker } from '../components/CategoryPicker'
 
 type Result = { who: string; student?: string; username: string; password: string; staff?: boolean }
 type Mode = 'new' | 'sibling' | 'staff'
@@ -28,12 +29,13 @@ export function RegistrationScreen({ onBack }: { onBack: () => void }) {
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<Result | null>(null)
   const [f, setF] = useState({ parentName: '', phone: '', email: '', studentName: '', age: '', kind: 'official', teacher1: '', teacher2: '', parentId: '', staffRole: 'teacher', staffName: '', staffEmail: '', title: '' })
+  const [cats, setCats] = useState<string[]>([])
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF(v => ({ ...v, [k]: e.target.value }))
   if (!me) return null
   const teachers = users.filter(u => u.role === 'teacher' && !u.archived)
   const parents = users.filter(u => u.role === 'parent' && !u.archived)
   const isAdmin = me.role === 'admin'
-  const student = { name: f.studentName, age: Number(f.age), kind: f.kind, teacherId: f.teacher1, teacherIds: f.teacher2 ? [f.teacher2] : [] }
+  const student = { name: f.studentName, age: Number(f.age), kind: f.kind, teacherId: f.teacher1, teacherIds: f.teacher2 ? [f.teacher2] : [], categories: cats }
 
   const submit = async () => {
     setBusy(true)
@@ -45,6 +47,7 @@ export function RegistrationScreen({ onBack }: { onBack: () => void }) {
         await call({ action: 'addStudent', parentId: f.parentId, student })
         toast('Öğrenci eklendi.')
         setF(v => ({ ...v, studentName: '', age: '' }))
+        setCats([])
       } else {
         const r = await call({ action: 'createStaff', role: f.staffRole, name: f.staffName, email: f.staffEmail, title: f.title })
         setResult({ who: f.staffName, username: r.username ?? '', password: r.password ?? '', staff: true })
@@ -111,6 +114,8 @@ export function RegistrationScreen({ onBack }: { onBack: () => void }) {
             <select id="r-t1" className="input" value={f.teacher1} onChange={set('teacher1')}><option value="">Seçin…</option>{teachers.map(t => <option key={t.id} value={t.id}>{t.name}{t.title ? ` · ${t.title}` : ''}</option>)}</select>
             <label className="label" htmlFor="r-t2">2. öğretmen (başka branş, isteğe bağlı)</label>
             <select id="r-t2" className="input" value={f.teacher2} onChange={set('teacher2')}><option value="">— Yok —</option>{teachers.filter(t => t.id !== f.teacher1).map(t => <option key={t.id} value={t.id}>{t.name}{t.title ? ` · ${t.title}` : ''}</option>)}</select>
+            <div className="label" style={{ marginTop: 8 }}>Aldığı dersler (öğretmen seans girerken yalnızca bunları görür)</div>
+            <CategoryPicker value={cats} onChange={setCats} />
           </div>
         )}
         {mode === 'staff' && (

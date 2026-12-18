@@ -8,6 +8,7 @@ import { MAX_MODULES_PER_SESSION, MONTHLY_SESSION_LIMIT, currentMonthKey, monthK
 import { DashHero, Quick, Tiles, todayLabel } from '../components/Dash'
 import { GuidanceItem } from './Guidance'
 import { moduleCatalog } from '../lib/catalog'
+import { CATEGORY_NAMES, categoryShort, studentCategories } from '../lib/categories'
 import { useAttachments } from '../lib/useAttachments'
 import { useToast } from '../lib/toastContext'
 import type { ModulePick } from '../types'
@@ -102,6 +103,7 @@ export function TeacherSession({ initialStudentId }: { initialStudentId: string 
   const [studentId, setStudentId] = useState(initialStudentId && mine.some(s => s.id === initialStudentId) ? initialStudentId : (mine[0]?.id ?? ''))
   const [category, setCategory] = useState(moduleCatalog[0].category)
   const [picked, setPicked] = useState<ModulePick[]>([])
+  const [showAllCats, setShowAllCats] = useState(false)
   const [progress, setProgress] = useState(70)
   const [developmentNote, setDevelopmentNote] = useState('')
   const [homework, setHomework] = useState('')
@@ -131,19 +133,25 @@ export function TeacherSession({ initialStudentId }: { initialStudentId: string 
 
   const used = studentId ? monthlyCount(studentId, me.id) : 0
   const limitReached = used >= MONTHLY_SESSION_LIMIT
-  const isPicked = (name: string) => picked.some(p => p.category === category && p.name === name)
+  // Kategori listesi: öğrencinin aldığı derslerle sınırlı (tanımlıysa); tanımsızsa ya da "tümünü göster" denmişse hepsi.
+  const selected = mine.find(s => s.id === studentId)
+  const studentCats = studentCategories(selected)
+  const restricted = studentCats.length > 0 && !showAllCats
+  const categoryOptions = restricted ? studentCats : CATEGORY_NAMES
+  const activeCategory = categoryOptions.includes(category) ? category : categoryOptions[0]
+  const isPicked = (name: string) => picked.some(p => p.category === activeCategory && p.name === name)
 
   const toggle = (name: string, checked: boolean) => {
     setWarning('')
     if (!checked) {
-      setPicked(list => list.filter(p => !(p.category === category && p.name === name)))
+      setPicked(list => list.filter(p => !(p.category === activeCategory && p.name === name)))
       return
     }
     if (picked.length >= MAX_MODULES_PER_SESSION) {
       setWarning(`Bir seansta en fazla ${MAX_MODULES_PER_SESSION} modül seçebilirsiniz.`)
       return
     }
-    setPicked(list => [...list, { category, name }])
+    setPicked(list => [...list, { category: activeCategory, name }])
   }
 
   const lastSession = sessions.find(x => x.studentId === studentId && x.teacherId === me.id && !x.archived)
@@ -187,7 +195,14 @@ export function TeacherSession({ initialStudentId }: { initialStudentId: string 
         </div>
         <div className="card">
           <label className="label" htmlFor="student">Öğrenci</label>
-          <select id="student" className="input" value={studentId} onChange={event => { setStudentId(event.target.value); setWarning('') }}>
+          <select id="student" className="input" value={studentId} onChange={event => {
+            const cats = studentCategories(mine.find(s => s.id === event.target.value))
+            setStudentId(event.target.value)
+            setWarning('')
+            setShowAllCats(false)
+            // Yeni öğrencinin almadığı kategorilerden seçilmiş modüller listede kalmasın
+            if (cats.length) setPicked(list => list.filter(p => cats.includes(p.category)))
+          }}>
             {mine.map(student => <option key={student.id} value={student.id}>{student.name}</option>)}
           </select>
           {lastSession && picked.length === 0 && (
@@ -197,16 +212,22 @@ export function TeacherSession({ initialStudentId }: { initialStudentId: string 
           )}
 
           <label className="label" htmlFor="module-category">Kategori</label>
-          <select id="module-category" className="input" value={category} onChange={event => setCategory(event.target.value)}>
-            {moduleCatalog.map(group => <option key={group.category}>{group.category}</option>)}
+          <select id="module-category" className="input" value={activeCategory} onChange={event => setCategory(event.target.value)}>
+            {categoryOptions.map(c => <option key={c} value={c}>{c}</option>)}
           </select>
+          {studentCats.length > 0 && (
+            <div className="card-sub" style={{ marginTop: 4 }}>
+              Aldığı dersler: {studentCats.map(categoryShort).join(' · ')}{' '}
+              <button type="button" className="link-btn" onClick={() => setShowAllCats(v => !v)}>{showAllCats ? 'Yalnızca öğrencinin derslerini göster' : 'Listede aradığım yok → tüm kategorileri göster'}</button>
+            </div>
+          )}
 
           <div className="module-picker-heading">
             <span className="label">Alt modüller</span>
             <span className="selection-count">{picked.length} / {MAX_MODULES_PER_SESSION} seçili</span>
           </div>
           <div className="module-options">
-            {moduleCatalog.find(group => group.category === category)?.modules.map(name => (
+            {moduleCatalog.find(group => group.category === activeCategory)?.modules.map(name => (
               <label className={'module-option ' + (isPicked(name) ? 'is-selected' : '')} key={name}>
                 <input type="checkbox" checked={isPicked(name)} onChange={event => toggle(name, event.target.checked)} />
                 <span>{name}</span>

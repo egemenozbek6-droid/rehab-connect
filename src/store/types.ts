@@ -49,6 +49,7 @@ export type StudentInput = {
   teacherId: string
   teacherIds?: string[]
   kind?: 'official' | 'private'
+  categories?: string[]
 }
 
 export type ArchiveKind = 'user' | 'student' | 'session' | 'media' | 'message' | 'guidance'
@@ -107,6 +108,7 @@ export type Store = {
   assessments: StudentForm[]
   /** RAM raporları (yalnızca müdür ve rehber için dolu). */
   ramReports: RamReport[]
+  setStudentCategories: (studentId: string, categories: string[]) => Promise<void>
   saveRamReport: (studentId: string, input: { endDate: string; startDate?: string; modules: string[]; note?: string }) => Promise<void>
   deleteRamReport: (studentId: string) => Promise<void>
   saveProfile: (studentId: string, fields: Record<string, string>) => Promise<void>

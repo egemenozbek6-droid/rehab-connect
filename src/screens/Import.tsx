@@ -6,12 +6,13 @@ import { useToast } from '../lib/toastContext'
 import { readXlsx } from '../lib/xlsx'
 import { invokeAccount } from '../lib/accountApi'
 import { parseRamDate, parseRamModules } from '../lib/ram'
+import { parseCategories } from '../lib/categories'
 
 // Son üç sütun (RAM) opsiyoneldir. Tarih: GG.AA.YYYY (Excel tarih hücresi de olur). Modüller: | ile ayrılır.
 const TEMPLATE = [
-  'Öğrenci Adı;Yaş;Veli Adı;Veli Telefon;Veli E-posta;Öğretmen;İkinci Öğretmen;Tür (resmi/özel);RAM Başlangıç;RAM Bitiş;RAM Modül',
-  'Ali Demir;7;Ayşe Demir;0541 100 00 01;ayse.demir@mail.com;ogretmen@rehab.com;Mehmet Kaya;resmi;01.09.2025;31.08.2027;Sosyal Beceriler|Matematik',
-  'Zeynep Kara;5;Fatma Kara;0542 200 00 02;;Mehmet Kaya;;özel;;15.06.2027;',
+  'Öğrenci Adı;Yaş;Veli Adı;Veli Telefon;Veli E-posta;Öğretmen;İkinci Öğretmen;Tür (resmi/özel);RAM Başlangıç;RAM Bitiş;RAM Modül;Dersler',
+  'Ali Demir;7;Ayşe Demir;0541 100 00 01;ayse.demir@mail.com;ogretmen@rehab.com;Mehmet Kaya;resmi;01.09.2025;31.08.2027;Sosyal Beceriler|Matematik;Otizm|DKT',
+  'Zeynep Kara;5;Fatma Kara;0542 200 00 02;;Mehmet Kaya;;özel;;15.06.2027;;Zihinsel',
 ].join('\r\n')
 
 type ParsedRow = {
@@ -27,10 +28,11 @@ type ParsedRow = {
   ramStart: string
   ramEnd: string
   ramModules: string
+  categories: string
 }
 
 type Ram = { start?: string; end?: string; modules?: string[] }
-type BulkStudent = { line: number; name: string; age: string; kind: string; teacher: string; teacher2?: string; ram?: Ram }
+type BulkStudent = { line: number; name: string; age: string; kind: string; teacher: string; teacher2?: string; ram?: Ram; categories?: string[] }
 type BulkFamily = { name: string; phone: string; email: string; students: BulkStudent[] }
 type BulkResult = {
   name: string
@@ -63,6 +65,7 @@ const ALIASES: Record<Exclude<keyof ParsedRow, 'line'>, string[]> = {
   kind: ['tur', 'turresmiozel', 'ogrencituru'],
   ramStart: ['rambaslangic', 'rambaslangictarihi', 'ramraporubaslangic', 'ramraporubaslangictarihi'],
   ramEnd: ['rambitis', 'rambitistarihi', 'ramraporubitis', 'ramraporubitistarihi'],
+  categories: ['dersler', 'aldigidersler', 'alinandersler', 'alan', 'egitimalani', 'dersalani', 'kategori', 'kategoriler'],
   ramModules: ['rammodul', 'rammodulu', 'rammoduller', 'rammodulleri', 'ramegitimmodulleri'],
 }
 
@@ -137,6 +140,7 @@ function tableToRows(table: string[][]): { rows: ParsedRow[]; missing: string[] 
       ramStart: get(r, 'ramStart'),
       ramEnd: get(r, 'ramEnd'),
       ramModules: get(r, 'ramModules'),
+      categories: get(r, 'categories'),
     })
   })
   return { rows, missing }
@@ -170,6 +174,7 @@ function groupByFamily(rows: ParsedRow[]): BulkFamily[] {
       fam.name = r.parentName.trim()
     }
     const ram = ramOf(r)
+    const cats = parseCategories(r.categories).list
     fam.students.push({
       line: r.line,
       name: r.studentName.trim(),
@@ -178,6 +183,7 @@ function groupByFamily(rows: ParsedRow[]): BulkFamily[] {
       teacher: r.teacher.trim(),
       ...(r.teacher2.trim() ? { teacher2: r.teacher2.trim() } : {}),
       ...(ram.value ? { ram: ram.value } : {}),
+      ...(cats.length ? { categories: cats } : {}),
     })
   })
   return Array.from(map.values())
@@ -243,7 +249,14 @@ export function ImportSheet({ onClose }: { onClose: () => void }) {
     setProgress('')
     try {
       const families = groupByFamily(rows)
-      const ramWarnings = rows.flatMap(r => { const w = ramOf(r).warning; return w ? [`Satır ${r.line} (${r.studentName || 'adsız'}): ${w}`] : [] })
+      const ramWarnings = rows.flatMap(r => {
+        const w = ramOf(r).warning
+        const bad = parseCategories(r.categories).unknown
+        return [
+          ...(w ? [`Satır ${r.line} (${r.studentName || 'adsız'}): ${w}`] : []),
+          ...(bad.length ? [`Satır ${r.line} (${r.studentName || 'adsız'}): "${bad.join(', ')}" dersi tanınamadı (Otizm, DKT, Dil ve Konuşma, Bedensel, Zihinsel, Öğrenme Güçlüğü yazın)`] : []),
+        ]
+      })
       const allResults: BulkResult[] = []
       const CHUNK = 25
 
@@ -340,7 +353,7 @@ export function ImportSheet({ onClose }: { onClose: () => void }) {
           <p className="card-sub" style={{ marginBottom: 10 }}>
             Excel (<strong>.xlsx</strong>) veya <strong>CSV</strong> dosyanızı seçin. Veli için <strong>telefon</strong> veya{' '}
             <strong>e-posta</strong> yeterlidir; aynı veliye ait kardeşler otomatik birleştirilir. Öğretmenler ad veya e-posta
-            ile eşleşir. RAM raporu için isteğe bağlı <strong>RAM Başlangıç</strong>, <strong>RAM Bitiş</strong> (GG.AA.YYYY) ve <strong>RAM Modül</strong> (birden çoksa <strong>|</strong> ile ayırın) sütunları eklenebilir; mevcut öğrencilerin RAM tarihleri de bu dosyayla güncellenir.
+            ile eşleşir. RAM raporu için isteğe bağlı <strong>RAM Başlangıç</strong>, <strong>RAM Bitiş</strong> (GG.AA.YYYY) ve <strong>RAM Modül</strong> (birden çoksa <strong>|</strong> ile ayırın) sütunları, ayrıca öğrencinin aldığı <strong>Dersler</strong> sütunu (ör. <strong>Otizm|DKT</strong>) eklenebilir; mevcut öğrencilerin RAM tarihleri de bu dosyayla güncellenir.
           </p>
           <button
             className="btn btn-outline btn-sm"

@@ -71,8 +71,8 @@ const blobPath = (id: string) => {
 const known: Record<string, Set<string>> = {}
 const knownSet = (store: string) => (known[store] ??= new Set<string>())
 
-async function putStudent(s: Row & { id: string; teacherId: string; teacherIds?: string[] }) {
-  const row = { id: s.id, name: s.name, age: s.age, parent_id: s.parentId, kind: s.kind ?? 'official', archived: s.archived ?? false }
+async function putStudent(s: Row & { id: string; teacherId: string; teacherIds?: string[]; categories?: string[] }) {
+  const row = { id: s.id, name: s.name, age: s.age, parent_id: s.parentId, kind: s.kind ?? 'official', archived: s.archived ?? false, ...(s.categories ? { categories: s.categories } : {}) }
   const { error } = await supabase.from('students').upsert(row)
   if (error) fail(error)
   const teachers = [s.teacherId, ...(s.teacherIds ?? [])].filter((id, i, a) => !!id && a.indexOf(id) === i)
@@ -93,7 +93,7 @@ export const idb = {
       const [rows, links] = await Promise.all([fetchAll('students'), fetchAll('student_teachers')])
       return rows.map(r => {
         const mine = links.filter(l => l.student_id === r.id).sort((a, b) => Number(b.is_primary) - Number(a.is_primary)).map(l => l.teacher_id as string)
-        return { id: r.id, name: r.name, age: r.age, parentId: r.parent_id, teacherId: mine[0] ?? '', teacherIds: mine.slice(1), kind: r.kind, archived: r.archived }
+        return { id: r.id, name: r.name, age: r.age, parentId: r.parent_id, teacherId: mine[0] ?? '', teacherIds: mine.slice(1), kind: r.kind, categories: r.categories ?? [], archived: r.archived }
       }) as T[]
     }
     if (store === 'ram') {

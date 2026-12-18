@@ -4,6 +4,7 @@ import { MONTHLY_SESSION_LIMIT, currentMonthKey, monthKeyOf, ymd } from '../lib/
 import { REPEAT_CANCEL_THRESHOLD, cancelReasonLabel, cancelsByStudent, isUnconfirmed, minutesUntil } from '../lib/apptRules'
 import { useNow } from '../lib/useNow'
 import { ramAttention, ramLine } from '../lib/ram'
+import { studentCategories } from '../lib/categories'
 import type { Appointment, RamReport, Student } from '../types'
 
 export function Block({ icon, title, items, empty }: { icon: string; title: string; items: string[]; empty: string }) {
@@ -104,6 +105,7 @@ export function AttentionPanel() {
   // Dolu maddeler üstte; sorunsuz olanlar altta sönük ve sıkıştırılmış görünür.
   const blocks = [
     ...ram,
+    noCategoryBlock(students),
     { icon: '💬', title: '48 saattir cevapsız veli mesajı', items: unanswered, empty: 'Cevap bekleyen veli mesajı yok.' },
     { icon: '⏳', title: 'Teyitsiz seanslar (4 saat içinde, yanıt yok)', items: unconfirmed, empty: 'Yaklaşan seansların hepsi yanıtlanmış.' },
     { icon: '🔁', title: 'Bu ay 2+ kez iptal eden öğrenciler', items: repeatCancel, empty: 'Bu ay sık iptal eden yok.' },
@@ -135,6 +137,14 @@ function ramBlocks(reports: RamReport[], students: Student[], now: number) {
   ]
 }
 
+/** Aldığı dersi (kategori) tanımlanmamış öğrenciler: seans formunda tüm kategoriler görünür. */
+const noCategoryBlock = (students: Student[]) => ({
+  icon: '🏷️',
+  title: 'Aldığı dersler tanımlanmamış öğrenciler',
+  items: students.filter(s => !s.archived && studentCategories(s).length === 0).map(s => s.name),
+  empty: 'Tüm öğrencilerin dersleri tanımlı.',
+})
+
 const dayShort = (a: Appointment) => `${a.date.slice(8)}.${a.date.slice(5, 7)} ${a.time}`
 
 /** Takvim ayında 2+ kez "gelemeyeceğiz" diyen öğrenciler (yönetici ve rehberlik görür). */
@@ -160,6 +170,7 @@ export function CounselorAttention() {
     <>
       <h3 className="section-heading">⚠️ Dikkat gerektirenler</h3>
       {ram.map(b => <Block key={b.title} {...b} />)}
+      <Block {...noCategoryBlock(students)} />
       <Block icon="🔁" title="Bu ay 2+ kez iptal eden öğrenciler" items={items} empty="Bu ay sık iptal eden yok." />
     </>
   )

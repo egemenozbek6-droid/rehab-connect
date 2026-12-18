@@ -23,9 +23,14 @@ const phoneToEmail = (phone: string) => `${phone.replace(/\D/g, '').slice(-10)}@
 
 // ───────────── Toplu kayıt (Excel/CSV yükleme) ─────────────
 type BulkRam = { start?: string; end?: string; modules?: string[] }
-type BulkStudent = { line?: number; name?: string; age?: number | string; kind?: string; teacher?: string; teacher2?: string; ram?: BulkRam }
+type BulkStudent = { line?: number; name?: string; age?: number | string; kind?: string; teacher?: string; teacher2?: string; ram?: BulkRam; categories?: string[] }
 type BulkFamily = { name?: string; phone?: string; email?: string; students?: BulkStudent[] }
 type BulkResult = { name: string; username: string; password?: string; newParent: boolean; created: string[]; skipped: string[]; errors: string[]; ramSaved?: number }
+
+// Öğrencinin aldığı dersler (014_student_categories.sql). src/lib/catalog.ts'deki kategori adlarıyla aynı olmalı.
+const CATEGORIES = ['Öğrenme Güçlüğü Olan Bireyler', 'Otizm Spektrum Bozukluğu Olan Bireyler', 'Dil ve Konuşma Bozukluğu Olan Bireyler', 'Bedensel Yetersizliği Olan Bireyler', 'Zihinsel Yetersizliği Olan Bireyler']
+const cleanCategories = (v: unknown): string[] => Array.from(new Set((Array.isArray(v) ? v : []).map(x => String(x ?? '').trim()).filter(c => CATEGORIES.includes(c))))
+const noColumn = (m: string) => /categories|schema cache|does not exist/i.test(m) ? "'014_student_categories.sql' çalıştırılmamış" : m
 
 // Türkçe harf farkından bağımsız ad karşılaştırma ("Şahin" = "sahin")
 const nameKey = (v: string) => v.toLocaleLowerCase('tr-TR').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ı/g, 'i').replace(/[^a-z0-9]/g, '')
@@ -80,7 +85,7 @@ async function bulkCreateFamilies(admin: any, families: BulkFamily[]): Promise<B
     const loginEmail = email || phoneToEmail(phone)
 
     // Öğrencileri doğrula
-    const valid: { name: string; age: number; kind: string; teacherIds: string[]; ram: ReturnType<typeof cleanRam> }[] = []
+    const valid: { name: string; age: number; kind: string; teacherIds: string[]; ram: ReturnType<typeof cleanRam>; categories: string[] }[] = []
     for (const s of (f.students ?? []).slice(0, 10)) {
       const label = `Satır ${s.line ?? '?'} (${str(s.name, 60) || 'adsız'})`
       const sName = str(s.name, 120)
@@ -93,7 +98,7 @@ async function bulkCreateFamilies(admin: any, families: BulkFamily[]): Promise<B
       const t2 = resolveTeacher(str(s.teacher2))
       if (t2.error) { res.errors.push(`${label}: 2. öğretmen için ${t2.error}`); continue }
       const kindRaw = nameKey(str(s.kind))
-      valid.push({ name: sName, age: Math.round(age), kind: kindRaw.startsWith('ozel') || kindRaw === 'private' ? 'private' : 'official', teacherIds: [...new Set([t1.id!, t2.id].filter(Boolean) as string[])], ram: cleanRam(s.ram) })
+      valid.push({ name: sName, age: Math.round(age), kind: kindRaw.startsWith('ozel') || kindRaw === 'private' ? 'private' : 'official', teacherIds: [...new Set([t1.id!, t2.id].filter(Boolean) as string[])], ram: cleanRam(s.ram), categories: cleanCategories(s.categories) })
     }
     if (valid.length === 0) { res.errors.push('Eklenecek geçerli öğrenci kalmadığı için bu veli atlandı'); continue }
 
@@ -131,9 +136,13 @@ async function bulkCreateFamilies(admin: any, families: BulkFamily[]): Promise<B
         res.skipped.push(s.name)
         const existingId = haveIds.get(nameKey(s.name))
         if (existingId) await saveRam(existingId, s)
+        if (existingId && s.categories.length) {
+          const { error: cErr } = await admin.from('students').update({ categories: s.categories }).eq('id', existingId)
+          if (cErr) res.errors.push(`${s.name}: dersleri yazılamadı (${noColumn(cErr.message)})`)
+        }
         continue
       }
-      const { data: st, error: sErr } = await admin.from('students').insert({ name: s.name, age: s.age, parent_id: parentId, kind: s.kind }).select('id').single()
+      const { data: st, error: sErr } = await admin.from('students').insert({ name: s.name, age: s.age, parent_id: parentId, kind: s.kind, ...(s.categories.length ? { categories: s.categories } : {}) }).select('id').single()
       if (sErr || !st) { res.errors.push(`${s.name}: ${sErr?.message ?? 'öğrenci eklenemedi'}`); continue }
       const { error: lErr } = await admin.from('student_teachers').insert(s.teacherIds.map((t, i) => ({ student_id: st.id, teacher_id: t, is_primary: i === 0 })))
       if (lErr) { await admin.from('students').delete().eq('id', st.id); res.errors.push(`${s.name}: öğretmen atanamadı (${lErr.message})`); continue }
@@ -194,13 +203,14 @@ Deno.serve(async req => {
     const name = clean(s?.name)
     const age = Number(s?.age)
     if (!name || !Number.isFinite(age) || age < 0 || age > 30) throw new Error('Öğrenci adı ve yaşını kontrol edin.')
+    const cats = cleanCategories(s?.categories)
     const teacherIds = [...new Set([clean(s?.teacherId), ...((s?.teacherIds ?? []) as string[]).map(clean)].filter(Boolean))]
     if (teacherIds.length) {
       const { data: ok } = await admin.from('profiles').select('id').in('id', teacherIds).eq('role', 'teacher').eq('archived', false)
       if ((ok?.length ?? 0) !== teacherIds.length) throw new Error('Seçilen öğretmenlerden biri geçersiz.')
     }
-    const { data: student, error } = await admin.from('students').insert({ name, age: Math.round(age), parent_id: parentId, kind: s?.kind === 'private' ? 'private' : 'official' }).select('id').single()
-    if (error) throw new Error(error.message)
+    const { data: student, error } = await admin.from('students').insert({ name, age: Math.round(age), parent_id: parentId, kind: s?.kind === 'private' ? 'private' : 'official', ...(cats.length ? { categories: cats } : {}) }).select('id').single()
+    if (error) throw new Error(noColumn(error.message))
     if (teacherIds.length) {
       const { error: linkErr } = await admin.from('student_teachers').insert(teacherIds.map((t, i) => ({ student_id: student.id, teacher_id: t, is_primary: i === 0 })))
       if (linkErr) { await admin.from('students').delete().eq('id', student.id); throw new Error(linkErr.message) }
@@ -246,6 +256,17 @@ Deno.serve(async req => {
       const student = await addStudent(parentId, body.student)
       await audit(`${student.name} · veli: ${parent.name}`, 'Yeni öğrenci eklendi')
       return json({ ok: true, studentId: student.id })
+    }
+
+    if (action === 'setStudentCategories') {
+      const studentId = clean(body.studentId)
+      const cats = cleanCategories(body.categories)
+      const { data: st } = await admin.from('students').select('id, name').eq('id', studentId).maybeSingle()
+      if (!st) return fail('Öğrenci bulunamadı.')
+      const { error: upErr } = await admin.from('students').update({ categories: cats }).eq('id', studentId)
+      if (upErr) return fail(noColumn(upErr.message), 500)
+      await audit(`${st.name} · ${cats.length ? cats.join(', ') : 'tanımsız'}`, 'Öğrencinin dersleri güncellendi')
+      return json({ ok: true })
     }
 
     if (action === 'createStaff') {

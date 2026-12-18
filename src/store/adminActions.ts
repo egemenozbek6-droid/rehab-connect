@@ -102,7 +102,7 @@ export function createAdminActions(
       if (users.find(u => u.id === input.parentId)?.role !== 'parent') throw new Error('Bir veli seçin.')
       if (users.find(u => u.id === input.teacherId)?.role !== 'teacher') throw new Error('Bir öğretmen seçin.')
       const existing = input.id ? students.find(s => s.id === input.id) : undefined
-      const record: Student = { id: existing?.id ?? uid('s'), name, age: Math.round(input.age), parentId: input.parentId, teacherId: input.teacherId, kind: input.kind ?? existing?.kind ?? 'official', teacherIds: (input.teacherIds ?? []).filter(id => id !== input.teacherId && users.find(u => u.id === id)?.role === 'teacher'), archived: existing?.archived }
+      const record: Student = { id: existing?.id ?? uid('s'), name, age: Math.round(input.age), parentId: input.parentId, teacherId: input.teacherId, kind: input.kind ?? existing?.kind ?? 'official', categories: input.categories ?? existing?.categories, teacherIds: (input.teacherIds ?? []).filter(id => id !== input.teacherId && users.find(u => u.id === id)?.role === 'teacher'), archived: existing?.archived }
       await idb.put('students', record)
       setStudents(list => (existing ? list.map(s => (s.id === record.id ? record : s)) : [...list, record]))
       await log('yonetim', existing ? 'Öğrenci güncellendi' : 'Öğrenci eklendi', record.name)
