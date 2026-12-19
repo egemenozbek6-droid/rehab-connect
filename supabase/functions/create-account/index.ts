@@ -269,6 +269,38 @@ Deno.serve(async req => {
       return json({ ok: true })
     }
 
+    // Hesabı kapat / geri aç (silme YOK: tüm kayıtlar kalır). Kapatılan kişi giremez, bildirim almaz.
+    if (action === 'setAccountActive') {
+      if (caller.role !== 'admin') return fail('Hesabı yalnızca müdür kapatabilir veya açabilir.', 403)
+      const userId = clean(body.userId)
+      const active = body.active === true
+      const withStudents = body.withStudents === true
+      if (!userId) return fail('Hesap seçilmedi.')
+      if (userId === auth.user.id) return fail('Kendi hesabınızı kapatamazsınız.')
+      const { data: target } = await admin.from('profiles').select('id, name, role, archived').eq('id', userId).maybeSingle()
+      if (!target) return fail('Hesap bulunamadı.', 404)
+      if (!active && target.role === 'admin') {
+        const { count } = await admin.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'admin').eq('archived', false)
+        if ((count ?? 0) <= 1) return fail('Son yönetici hesabı kapatılamaz.')
+      }
+      const { error: pErr } = await admin.from('profiles').update({ archived: !active }).eq('id', userId)
+      if (pErr) return fail(pErr.message, 500)
+      // Supabase girişini de kapat (ban) / aç; ban, yenileme belirtecini de geçersiz kılar
+      const { error: bErr } = await admin.auth.admin.updateUserById(userId, { ban_duration: active ? 'none' : '876000h' })
+      if (bErr) {
+        await admin.from('profiles').update({ archived: target.archived }).eq('id', userId)
+        return fail(`Giriş kapatılamadı: ${bErr.message}`, 500)
+      }
+      if (!active) await admin.from('push_subscriptions').delete().eq('user_id', userId)
+      let kids = 0
+      if (withStudents && target.role === 'parent') {
+        const { data: moved } = await admin.from('students').update({ archived: !active }).eq('parent_id', userId).select('id')
+        kids = moved?.length ?? 0
+      }
+      await audit(`${target.name} (${target.role})${kids ? ` · ${kids} öğrenci de ${active ? 'geri açıldı' : 'arşivlendi'}` : ''}`, active ? 'Hesap geri açıldı' : 'Hesap kapatıldı')
+      return json({ ok: true })
+    }
+
     if (action === 'createStaff') {
       if (caller.role !== 'admin') return fail('Personel hesabını yalnızca müdür açabilir.', 403)
       const role = clean(body.role)

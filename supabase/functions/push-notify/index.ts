@@ -30,7 +30,11 @@ async function sendTo(userIds: string[], payload: Payload) {
   if (!ids.length) return 0
   let sent = 0
   for (const part of chunk(ids)) {
-    const { data: subs } = await db.from('push_subscriptions').select('id, endpoint, p256dh, auth').in('user_id', part)
+    // Hesabı kapatılmış (arşivli) kişilere bildirim gitmez
+    const { data: active } = await db.from('profiles').select('id').in('id', part).eq('archived', false)
+    const okIds = (active ?? []).map((r: Row) => r.id as string)
+    if (!okIds.length) continue
+    const { data: subs } = await db.from('push_subscriptions').select('id, endpoint, p256dh, auth').in('user_id', okIds)
     for (const s of subs ?? []) {
       try {
         await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ url: '/', ...payload }), { TTL: 60 * 60 * 24 })

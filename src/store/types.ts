@@ -97,7 +97,7 @@ export type Store = {
   saveUser: (input: UserInput) => Promise<void>
   changeEmail: (userId: string, email: string) => Promise<void>
   saveStudent: (input: StudentInput) => Promise<void>
-  setArchived: (kind: ArchiveKind, id: string, archived: boolean) => Promise<void>
+  setArchived: (kind: ArchiveKind, id: string, archived: boolean, opts?: { withStudents?: boolean }) => Promise<void>
   guidance: GuidanceNote[]
   addGuidance: (input: GuidanceInput) => Promise<void>
   completeGuidance: (id: string) => Promise<void>

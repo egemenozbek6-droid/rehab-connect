@@ -5,6 +5,8 @@ import { isLimited, teachersOf } from '../../lib/access'
 import { useToast } from '../../lib/toastContext'
 import { ImportSheet } from '../Import'
 import { StudentForm, UserForm, UserRow } from './AdminForms'
+import { CloseAccountSheet } from './CloseAccountSheet'
+import type { User } from '../../types'
 
 type ManageTab = 'students' | 'teachers' | 'counselors' | 'parents' | 'admins'
 
@@ -18,11 +20,12 @@ export function AdminManage() {
   const [teacherF, setTeacherF] = useState('all')
   const [kindF, setKindF] = useState<'all' | 'official' | 'private'>('all')
   const [form, setForm] = useState<{ kind: ManageTab; id?: string } | null>(null)
+  const [closing, setClosing] = useState<User | null>(null)
 
-  const archive = async (kind: 'user' | 'student', id: string, archived: boolean) => {
+  const archive = async (kind: 'user' | 'student', id: string, archived: boolean, opts?: { withStudents?: boolean }) => {
     try {
-      await setArchived(kind, id, archived)
-      toast(archived ? 'Arşivlendi. Geri almak için listeden açabilirsiniz.' : 'Geri alındı.')
+      await setArchived(kind, id, archived, opts)
+      toast(archived ? (kind === 'user' ? 'Hesap kapatıldı. Geri açmak için listeden "Geri aç"a basın.' : 'Arşivlendi. Geri almak için listeden açabilirsiniz.') : kind === 'user' ? 'Hesap geri açıldı.' : 'Geri alındı.')
     } catch (error) {
       toast(error instanceof Error ? error.message : 'İşlem başarısız.', 'error')
     }
@@ -104,7 +107,7 @@ export function AdminManage() {
               </div>
               <div className="btn-row" style={{ marginTop: 10 }}>
                 <button className="btn btn-outline btn-sm" onClick={() => setForm({ kind: 'students', id: student.id })}>Düzenle</button>
-                <button className="btn btn-outline btn-sm" onClick={() => archive('student', student.id, !student.archived)}>{student.archived ? 'Geri al' : 'Arşivle'}</button>
+                <button className="btn btn-outline btn-sm" onClick={() => { if (student.archived || window.confirm(`${student.name} arşivlensin mi? Kayıtları silinmez, listeden kalkar; istediğiniz zaman geri alabilirsiniz.`)) void archive('student', student.id, !student.archived) }}>{student.archived ? 'Geri al' : 'Arşivle'}</button>
               </div>
             </div>
           )
@@ -116,7 +119,7 @@ export function AdminManage() {
             user={user}
             subtitle={`${user.title ?? 'Öğretmen'} · ${students.filter(s => teachersOf(s).includes(user.id) && !s.archived).length} öğrenci`}
             onEdit={() => setForm({ kind: 'teachers', id: user.id })}
-            onArchive={() => archive('user', user.id, !user.archived)}
+            onArchive={() => setClosing(user)}
           />
         ))}
 
@@ -126,7 +129,7 @@ export function AdminManage() {
             user={user}
             subtitle={user.title ?? 'Rehber Öğretmen'}
             onEdit={() => setForm({ kind: 'counselors', id: user.id })}
-            onArchive={() => archive('user', user.id, !user.archived)}
+            onArchive={() => setClosing(user)}
           />
         ))}
 
@@ -136,7 +139,7 @@ export function AdminManage() {
             user={user}
             subtitle={user.title ?? 'Yönetici'}
             onEdit={() => setForm({ kind: 'admins', id: user.id })}
-            onArchive={() => archive('user', user.id, !user.archived)}
+            onArchive={() => setClosing(user)}
           />
         ))}
 
@@ -146,11 +149,18 @@ export function AdminManage() {
             user={user}
             subtitle={`Çocuk: ${students.filter(s => s.parentId === user.id).map(s => s.name).join(', ') || 'bağlı değil'}`}
             onEdit={() => setForm({ kind: 'parents', id: user.id })}
-            onArchive={() => archive('user', user.id, !user.archived)}
+            onArchive={() => setClosing(user)}
           />
         ))}
       </div>
 
+      {closing && (
+        <CloseAccountSheet
+          user={closing}
+          onClose={() => setClosing(null)}
+          onConfirm={async withStudents => { await archive('user', closing.id, !closing.archived, { withStudents }); setClosing(null) }}
+        />
+      )}
       {importing && <ImportSheet onClose={() => setImporting(false)} />}
       {form && form.kind === 'students' && <StudentForm existing={students.find(s => s.id === form.id)} onClose={() => setForm(null)} />}
       {form && form.kind !== 'students' && (

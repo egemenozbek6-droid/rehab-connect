@@ -1,4 +1,5 @@
 import { teachersOf } from '../lib/access'
+import { invokeAccount } from '../lib/accountApi'
 import { uid } from '../lib/crypto'
 import { ymd } from '../lib/dates'
 import { idb } from '../lib/idb'
@@ -108,7 +109,7 @@ export function createAdminActions(
       await log('yonetim', existing ? 'Öğrenci güncellendi' : 'Öğrenci eklendi', record.name)
     },
 
-    setArchived: async (kind, id, archived) => {
+    setArchived: async (kind, id, archived, opts) => {
       const user = requireMe()
       if (user.role !== 'admin') throw new Error('Bu işlem için yönetici yetkisi gerekir.')
       if (kind === 'user' && archived && users.find(u => u.id === id)?.role === 'admin' && users.filter(u => u.role === 'admin' && !u.archived).length <= 1) throw new Error('Son yönetici hesabı arşivlenemez.')
@@ -120,15 +121,20 @@ export function createAdminActions(
         await idb.put(storeName, { ...target, archived })
         set(flag)
       }
-      const verb = archived ? 'arşivlendi' : 'geri alındı'
-      if (kind === 'user') await apply('users', users, setUsers)
+      const verb = archived ? (kind === 'user' ? 'hesabı kapatıldı' : 'arşivlendi') : kind === 'user' ? 'hesabı geri açıldı' : 'geri alındı'
+      if (kind === 'user') {
+        // Sunucu: profili kapatır + Supabase girişini banlar + bildirim kayıtlarını siler (veri silinmez)
+        await invokeAccount({ action: 'setAccountActive', userId: id, active: !archived, withStudents: !!opts?.withStudents })
+        setUsers(flag)
+        if (opts?.withStudents) setStudents(list => list.map(s => (s.parentId === id ? { ...s, archived } : s)))
+      }
       if (kind === 'student') await apply('students', students, setStudents)
       if (kind === 'session') await apply('sessions', sessions, setSessions)
       if (kind === 'message') await apply('messages', messages, setMessages)
       if (kind === 'media') await apply('media', media, setMedia)
       if (kind === 'guidance') await apply('guidance', guidanceAll, setGuidanceAll)
       const label = { user: 'Kullanıcı', student: 'Öğrenci', session: 'Seans', media: 'Medya', message: 'Mesaj', guidance: 'Rehberlik kaydı' }[kind]
-      await log('yonetim', `${label} ${verb}`, id)
+      if (kind !== 'user') await log('yonetim', `${label} ${verb}`, id) // hesap kapatmayı sunucu kaydeder
     }
   }
 }

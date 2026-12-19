@@ -10,6 +10,7 @@ export function createAuthActions(
   return {
     login: async (email, password, mfaCode) => {
       const { data, error } = await supabase.auth.signInWithPassword({ email: toLoginEmail(email), password })
+      if (error?.code === 'user_banned' || /banned/i.test(error?.message ?? '')) throw new Error('Hesabınız kapatılmış. Lütfen yöneticiyle görüşün.')
       if (error || !data.user) throw new Error('E-posta veya şifre hatalı.')
       // İki adımlı doğrulama kuruluysa kod olmadan veri yüklenmez.
       const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel()
@@ -30,7 +31,7 @@ export function createAuthActions(
       const user = all.find(u => u.id === data.user.id && !u.archived)
       if (!user) {
         await supabase.auth.signOut()
-        throw new Error('Hesabınız henüz kurumda tanımlanmamış. Lütfen yöneticiyle görüşün.')
+        throw new Error('Hesabınız kapatılmış ya da henüz kurumda tanımlanmamış. Lütfen yöneticiyle görüşün.')
       }
       setMeId(user.id)
       await log('giris', 'Giriş yapıldı', user.email, user)

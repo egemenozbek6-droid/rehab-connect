@@ -64,13 +64,13 @@ export function UserRow({ user, subtitle, onEdit, onArchive }: { user: User; sub
         <div className="student-row-main">
           <div className="card-title">{user.name}</div>
           <div className="card-sub">{subtitle}</div>
-          <div className="card-sub">{loginName(user.email)}{user.phone && !isPhoneAccount(user.email) ? ` · ${user.phone}` : ''}{user.archived ? ' · arşivli' : ''}</div>
+          <div className="card-sub">{loginName(user.email)}{user.phone && !isPhoneAccount(user.email) ? ` · ${user.phone}` : ''}{user.archived ? ' · hesap kapalı' : ''}</div>
         </div>
       </div>
       <div className="btn-row" style={{ marginTop: 10 }}>
         <button className="btn btn-outline btn-sm" onClick={onEdit}>Düzenle</button>
         <button className="btn btn-outline btn-sm" onClick={() => setPwOpen(true)}>🔑 Yeni şifre</button>
-        <button className="btn btn-outline btn-sm" onClick={onArchive}>{user.archived ? 'Geri al' : 'Arşivle'}</button>
+        <button className="btn btn-outline btn-sm" onClick={onArchive}>{user.archived ? 'Geri aç' : 'Hesabı kapat'}</button>
       </div>
       {pwOpen && <PasswordSheet user={user} onClose={() => setPwOpen(false)} />}
     </div>
