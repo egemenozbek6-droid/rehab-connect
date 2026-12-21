@@ -374,3 +374,7 @@ textarea.input{min-height:90px;resize:vertical;font-family:inherit}
 /* Giriş ve onay ekranı: #root sabit yükseklikte olduğu için kaydırmayı ekranın kendisi yapmalı. */
 .gate, .login-screen { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
 .gate { padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px)); }
+
+/* Randevu kartı ekrandan uzunsa üstü kesilmesin: sığınca ortalanır, sığmayınca baştan başlayıp kayar. */
+.gate-overlay { align-items: flex-start; }
+.gate-card { margin: auto 0; }
