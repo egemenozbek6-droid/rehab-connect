@@ -30,6 +30,7 @@ Yetkiler **sunucuda** (Supabase RLS) uygulanır; ekrandaki gizleme tek başına 
    - `012_appointment_confirmation.sql` — iptal sebebi, 2 saat kilidi ve sunucu tarafı kurallar
    - `013_ram_reports.sql` — RAM raporu süre takibi (`student_ram_reports`) + randevu tarihi/saati değişince veli cevabının sıfırlanması
    - `014_student_categories.sql` — öğrencinin aldığı dersler (`students.categories`); seans formunda kategori listesi bununla daralır
+   - `015_security_hardening.sql` — mesajda rol taklidi engeli, ek gizliliği, sunucuda yazılan günlük kimliği
 2. Authentication > Users'tan yönetici hesabını açın (Auto Confirm), `profiles` satırını `001_initial_schema.sql` sonundaki örnekle ekleyin.
 3. Hesap açma Edge Function'ını (`supabase/functions/create-account`) dağıtın.
 4. Vercel'e bağlayın. Ortam değişkenleri: `VITE_SUPABASE_URL`, `VITE_SUPABASE_KEY` (publishable anahtar).

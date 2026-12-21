@@ -240,6 +240,7 @@ export function createStudentActions(
           senderId: user.id,
           senderName: user.name,
           senderRole: 'parent',
+          toTeacherId: session.teacherId,
           text: `${status === 'done' ? '✅ Ev çalışması yapıldı' : '⏳ Ev çalışması yapılamadı'}: ${session.homework.slice(0, 120)}`,
           createdAt: new Date().toISOString(),
           readBy: [user.id],

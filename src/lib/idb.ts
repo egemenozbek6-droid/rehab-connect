@@ -46,6 +46,8 @@ function fromDb(cfg: Cfg, row: Row): Row {
   return out
 }
 
+const BY_STUDENT = new Set(['student_profiles', 'assessments', 'student_ram_reports'])
+
 // Supabase tek istekte en fazla 1000 satır döner; sayfa sayfa çekeriz.
 type Filter = { col: string; since: string } | { col: string; eq: string }
 async function fetchAll(table: string, filter?: Filter): Promise<Row[]> {
@@ -53,7 +55,10 @@ async function fetchAll(table: string, filter?: Filter): Promise<Row[]> {
   for (let from = 0; ; from += 1000) {
     const base = supabase.from(table).select('*')
     const filtered = !filter ? base : 'since' in filter ? base.gte(filter.col, filter.since) : base.eq(filter.col, filter.eq)
-    const { data, error } = await filtered.range(from, from + 999)
+    // Sabit sıralama olmadan sayfalar arasında satır atlanabilir veya tekrar gelebilir.
+    const ordered = table === 'student_teachers' ? filtered.order('student_id').order('teacher_id')
+      : filtered.order(BY_STUDENT.has(table) ? 'student_id' : 'id')
+    const { data, error } = await ordered.range(from, from + 999)
     if (error) fail(error)
     all.push(...((data ?? []) as Row[]))
     if (!data || data.length < 1000) return all
@@ -172,7 +177,7 @@ export const idb = {
     const col = store === 'audit' ? 'at' : 'updated_at'
     const raw: Row[] = []
     for (let from = 0; ; from += 1000) {
-      const { data, error } = await supabase.from(cfg.table).select('*').gte(col, since).order(col, { ascending: true }).range(from, from + 999)
+      const { data, error } = await supabase.from(cfg.table).select('*').gte(col, since).order(col, { ascending: true }).order('id').range(from, from + 999)
       if (error) fail(error)
       raw.push(...((data ?? []) as Row[]))
       if (!data || data.length < 1000) break
