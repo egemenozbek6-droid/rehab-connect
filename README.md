@@ -31,6 +31,7 @@ Yetkiler **sunucuda** (Supabase RLS) uygulanır; ekrandaki gizleme tek başına 
    - `013_ram_reports.sql` — RAM raporu süre takibi (`student_ram_reports`) + randevu tarihi/saati değişince veli cevabının sıfırlanması
    - `014_student_categories.sql` — öğrencinin aldığı dersler (`students.categories`); seans formunda kategori listesi bununla daralır
    - `015_security_hardening.sql` — mesajda rol taklidi engeli, ek gizliliği, sunucuda yazılan günlük kimliği
+   - `016_appointment_deadline.sql` — veli randevuya en geç 24 saat kala cevap verir; sebep sorulmaz
 2. Authentication > Users'tan yönetici hesabını açın (Auto Confirm), `profiles` satırını `001_initial_schema.sql` sonundaki örnekle ekleyin.
 3. Hesap açma Edge Function'ını (`supabase/functions/create-account`) dağıtın.
 4. Vercel'e bağlayın. Ortam değişkenleri: `VITE_SUPABASE_URL`, `VITE_SUPABASE_KEY` (publishable anahtar).
@@ -61,7 +62,7 @@ Yetkiler **sunucuda** (Supabase RLS) uygulanır; ekrandaki gizleme tek başına 
 4. `supabase functions deploy push-notify --no-verify-jwt`
 5. Database > Webhooks'u etkinleştirin; Extensions'ta `pg_cron` ve `pg_net`'i açın; `supabase/scripts/push_webhooks_ve_cron.sql` içindeki `PROJE_REF` ve `GIZLI_ANAHTAR`'ı doldurup çalıştırın (git'e yüklemeyin).
 6. Kullanıcılar Profil → Bildirimler'den açar. iPhone'da uygulama önce ana ekrana eklenmelidir.
-- Bildirimler geneldir (çocuğun adı/mesaj içeriği yok). Hatırlatmalar: yarınki randevu (18:00–21:00), randevudan ~1 saat önce, 1–2 gün önceki ev çalışması (17:00–20:00), pazar haftalık özet. Saat dilimi UTC+3.
+- Bildirimler geneldir (çocuğun adı/mesaj içeriği yok). Hatırlatmalar: cevapsız randevu (2 gün önce 18:30), randevudan ~1 saat önce, 1–2 gün önceki ev çalışması (17:00–20:00), pazar haftalık özet. Saat dilimi UTC+3.
 
 ## İki adımlı doğrulama (MFA)
 Profil → İki adımlı doğrulama'dan (Google/Microsoft Authenticator). Yönetici ve rehber hesaplarında kurulu değilse üstte uyarı çıkar. Sunucuda zorunlu kılmak için **önce tüm yönetici/rehberler kurulum yaptıktan sonra** `supabase/scripts/opsiyonel_mfa_zorunlu.sql` çalıştırın.

@@ -1,5 +1,5 @@
 // Veli seans onayı kuralları (saf fonksiyonlar: ekranlar, onay kartı ve Dikkat paneli aynısını kullanır).
-// Sunucudaki karşılığı: supabase/migrations/012_appointment_confirmation.sql (2 saat kilidi sunucuda da zorlanır).
+// Sunucudaki karşılığı: supabase/migrations/012_appointment_confirmation.sql ve 016_appointment_deadline.sql (24 saat kilidi sunucuda da zorlanır).
 import { APPT_GATE_HOURS, APPT_LOCK_MIN, APPT_UNCONFIRMED_MIN, apptStartMs } from './dates'
 import type { Appointment, CancelReason } from '../types'
 
@@ -14,15 +14,15 @@ export const cancelReasonLabel = (r?: CancelReason) => CANCEL_REASONS.find(x => 
 /** Seansa kalan dakika (geçmişse negatif). */
 export const minutesUntil = (a: Pick<Appointment, 'date' | 'time'>, now = Date.now()) => Math.floor((apptStartMs(a.date, a.time) - now) / 60_000)
 
-/** Seansa 2 saatten az kaldı mı? (başlamışsa da true) */
-export const isCancelLocked = (a: Pick<Appointment, 'date' | 'time'>, now = Date.now()) => minutesUntil(a, now) < APPT_LOCK_MIN
+/** Cevap süresi doldu mu? (seansa 24 saatten az kaldı ya da başladı) */
+export const isResponseLocked = (a: Pick<Appointment, 'date' | 'time'>, now = Date.now()) => minutesUntil(a, now) < APPT_LOCK_MIN
 
 const live = (a: Appointment) => a.status === 'planned' && !a.archived
 
-/** Veli onay kartında sorulacaklar: önümüzdeki 24 saat içinde, henüz yanıtlanmamış planlı seanslar. */
+/** Veli onay kartında sorulacaklar: süresi henüz dolmamış, önümüzdeki 72 saat içindeki yanıtsız planlı seanslar. */
 export const pendingForGate = (list: Appointment[], now = Date.now()) =>
   list
-    .filter(a => live(a) && !a.parentResponse && minutesUntil(a, now) > 0 && minutesUntil(a, now) <= APPT_GATE_HOURS * 60)
+    .filter(a => live(a) && !a.parentResponse && !isResponseLocked(a, now) && minutesUntil(a, now) <= APPT_GATE_HOURS * 60)
     .sort((a, b) => apptStartMs(a.date, a.time) - apptStartMs(b.date, b.time))
 
 /** Teyitsiz: seansa 4 saat veya daha az kaldı, hâlâ yanıt yok. */

@@ -3,7 +3,6 @@ import type {
   Announcement,
   Appointment,
   ApptStatus,
-  CancelReason,
   AuditCategory,
   AuditEntry,
   DirectMessage,
@@ -104,8 +103,8 @@ export type Store = {
   appointments: Appointment[]
   addAppointment: (input: { studentId: string; teacherId: string; date: string; time: string; repeatWeeks?: number }) => Promise<void>
   setApptStatus: (id: string, status: ApptStatus) => Promise<void>
-  /** Veli cevabı. "not_coming" için sebep zorunlu; seansa 2 saatten az kaldıysa reddedilir (sunucu da zorlar). */
-  respondAppt: (id: string, response: 'coming' | 'not_coming', opts?: { reason?: CancelReason; note?: string }) => Promise<void>
+  /** Veli cevabı. Seansa 24 saatten az kaldıysa reddedilir (sunucu da zorlar). */
+  respondAppt: (id: string, response: 'coming' | 'not_coming') => Promise<void>
   transferTeacher: (fromId: string, toId: string, studentIds?: string[]) => Promise<{ students: number; appointments: number }>
   profiles: StudentForm[]
   assessments: StudentForm[]

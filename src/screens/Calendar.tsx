@@ -2,12 +2,12 @@ import { useState } from 'react'
 import { useStore } from '../store'
 import { useToast } from '../lib/toastContext'
 import { Empty, Header, Segmented } from '../components/ui'
-import { CancelReasonPicker, LockedNotice } from '../components/ApptRespond'
+import { LockedNotice } from '../components/ApptRespond'
 import { useNow } from '../lib/useNow'
-import { cancelReasonLabel, isCancelLocked, isUnconfirmed, minutesUntil } from '../lib/apptRules'
+import { cancelReasonLabel, isResponseLocked, isUnconfirmed, minutesUntil } from '../lib/apptRules'
 import { teachersOf } from '../lib/access'
 import { ymd } from '../lib/dates'
-import type { Appointment, ApptStatus, CancelReason } from '../types'
+import type { Appointment, ApptStatus } from '../types'
 
 export const APPT_LABEL: Record<ApptStatus, string> = { planned: 'Planlı', attended: 'Geldi', absent: 'Gelmedi', excused: 'Mazeretli', cancelled: 'İptal' }
 const APPT_BADGE: Record<ApptStatus, string> = { planned: 'badge-blue', attended: 'badge-green', absent: 'badge-red', excused: 'badge-orange', cancelled: 'badge-gray' }
@@ -19,7 +19,6 @@ function ApptResponse({ a }: { a: Appointment }) {
   const toast = useToast()
   const now = useNow(30_000)
   const [busy, setBusy] = useState(false)
-  const [asking, setAsking] = useState(false)
   if (a.status !== 'planned') return null
   if (me?.role !== 'parent') {
     if (a.parentResponse === 'coming') return <div className="card-sub resp-yes" style={{ marginTop: 6 }}>✅ Veli onayladı (geliyor)</div>
@@ -27,21 +26,22 @@ function ApptResponse({ a }: { a: Appointment }) {
     return minutesUntil(a, now) > 0 ? <div className="card-sub" style={{ marginTop: 6 }}>⏳ Veli henüz yanıtlamadı</div> : null
   }
   if (minutesUntil(a, now) <= 0) return null
-  const locked = isCancelLocked(a, now)
-  const send = async (r: 'coming' | 'not_coming', reason?: CancelReason, note?: string) => {
+  const locked = isResponseLocked(a, now)
+  const send = async (r: 'coming' | 'not_coming') => {
     setBusy(true)
-    try { await respondAppt(a.id, r, { reason, note }); setAsking(false); toast(r === 'coming' ? 'Teşekkürler, sizi bekliyoruz.' : 'Haber verdiğiniz için teşekkürler. Kurum bilgilendirildi.') }
+    try { await respondAppt(a.id, r); toast(r === 'coming' ? 'Teşekkürler, sizi bekliyoruz.' : 'Haber verdiğiniz için teşekkürler. Kurum bilgilendirildi.') }
     catch (e) { toast(e instanceof Error ? e.message : 'Kaydedilemedi.', 'error') } finally { setBusy(false) }
   }
   return (
     <>
-      <div className="choice-row" role="group" aria-label="Randevuya cevap" style={locked ? { gridTemplateColumns: '1fr' } : undefined}>
-        <button type="button" disabled={busy} className={'choice yes' + (a.parentResponse === 'coming' ? ' active' : '')} onClick={() => a.parentResponse !== 'coming' && void send('coming')}>✅ Geleceğiz</button>
-        {!locked && <button type="button" disabled={busy} className={'choice no' + (a.parentResponse === 'not_coming' ? ' active' : '')} onClick={() => a.parentResponse !== 'not_coming' && setAsking(true)}>❌ Gelemeyeceğiz</button>}
-      </div>
-      {a.parentResponse === 'not_coming' && !asking && <div className="card-sub resp-no" style={{ marginTop: 6 }}>Gelemeyeceğinizi bildirdiniz{a.cancelReason ? ` · ${cancelReasonLabel(a.cancelReason)}` : ''}.</div>}
-      {locked && <LockedNotice />}
-      {asking && !locked && <CancelReasonPicker busy={busy} onPick={(r, n) => void send('not_coming', r, n)} onBack={() => setAsking(false)} />}
+      {!locked && (
+        <div className="choice-row" role="group" aria-label="Randevuya cevap">
+          <button type="button" disabled={busy} className={'choice yes' + (a.parentResponse === 'coming' ? ' active' : '')} onClick={() => a.parentResponse !== 'coming' && void send('coming')}>✅ Geleceğiz</button>
+          <button type="button" disabled={busy} className={'choice no' + (a.parentResponse === 'not_coming' ? ' active' : '')} onClick={() => a.parentResponse !== 'not_coming' && void send('not_coming')}>❌ Gelmeyeceğiz</button>
+        </div>
+      )}
+      {a.parentResponse && <div className={'card-sub ' + (a.parentResponse === 'coming' ? 'resp-yes' : 'resp-no')} style={{ marginTop: 6 }}>Cevabınız: {a.parentResponse === 'coming' ? 'Geleceğiz' : 'Gelmeyeceğiz'}</div>}
+      {locked && a.parentResponse !== 'not_coming' && <LockedNotice />}
     </>
   )
 }

@@ -118,7 +118,8 @@ async function onWebhook(body: { type: string; table: string; record: Row; old_r
   if (!r) return
   const t = body.table
   if (t === 'messages' && body.type === 'INSERT') {
-    if (r.archived) return
+    // Seans bildirimi 'sessions' kaydından gider; konuşmaya düşen otomatik mesaj ikinci bildirim üretmesin.
+    if (r.archived || (r.session_id && r.sender_role === 'teacher' && !r.body)) return
     const parent = await parentOf(r.student_id)
     let to: string[] = []
     if (!r.channel) to = r.sender_role === 'parent' ? (r.to_teacher_id ? [r.to_teacher_id] : await teachersOf(r.student_id)) : parent ? [parent] : []
@@ -159,25 +160,15 @@ async function reminders() {
   const today = ist.toISOString().slice(0, 10)
   const hour = ist.getUTCHours()
   const nowMin = hour * 60 + ist.getUTCMinutes()
-  const tomorrow = new Date(ist.getTime() + 86400_000).toISOString().slice(0, 10)
-  const out = { eve: 0, morning: 0, hourBefore: 0, homework: 0, weekly: 0, ramAdmin: 0, ramParents: 0 }
+  const dayAfter = new Date(ist.getTime() + 2 * 86400_000).toISOString().slice(0, 10)
+  const out = { eve: 0, hourBefore: 0, homework: 0, weekly: 0, ramAdmin: 0, ramParents: 0 }
 
-  // 1) Akşam 18:30: yarınki TÜM planlı randevular için veliye tek bildirim (veli başına günde bir)
-  //    Cron her 15 dk çalıştığı için 18:30–19:14 penceresi; push_log aynı veliye ikinci kez gitmesini önler.
+  // 1) Akşam 18:30: İKİ GÜN sonraki yanıtsız randevular için veliye tek bildirim (cevap süresi 24 saat kala dolar).
   if (nowMin >= 18 * 60 + 30 && nowMin < 19 * 60 + 15) {
-    const { data } = await db.from('appointments').select('id, student_id').eq('appt_date', tomorrow).eq('status', 'planned').eq('archived', false)
+    const { data } = await db.from('appointments').select('id, student_id').eq('appt_date', dayAfter).eq('status', 'planned').eq('archived', false).is('parent_response', null)
     const parents = await parentsOf((data ?? []).map((a: Row) => a.student_id as string))
     for (const parent of uniq([...parents.values()])) {
-      if (await claim(parent, 'appt-eve', tomorrow)) out.eve += await sendTo([parent], { title: 'Yarın randevunuz var', body: 'Lütfen uygulamadan "Geliyoruz" veya "Gelemeyeceğiz" olarak yanıtlayın.', tag: 'appt-eve' })
-    }
-  }
-  // 2) Sabah 08:00: bugünkü randevulardan hâlâ YANITSIZ olanların velilerine ikinci hatırlatma (08:00–08:44)
-  if (nowMin >= 8 * 60 && nowMin < 8 * 60 + 45) {
-    const { data } = await db.from('appointments').select('id, student_id, appt_time').eq('appt_date', today).eq('status', 'planned').eq('archived', false).is('parent_response', null)
-    const upcoming = (data ?? []).filter((a: Row) => { const [h, m] = String(a.appt_time).split(':').map(Number); return h * 60 + m > nowMin })
-    const parents = await parentsOf(upcoming.map((a: Row) => a.student_id as string))
-    for (const parent of uniq([...parents.values()])) {
-      if (await claim(parent, 'appt-am', today)) out.morning += await sendTo([parent], { title: 'Randevu yanıtı bekleniyor', body: 'Bugünkü randevunuz için henüz yanıt vermediniz. Lütfen uygulamadan yanıtlayın.', tag: 'appt-am' })
+      if (await claim(parent, 'appt-eve', dayAfter)) out.eve += await sendTo([parent], { title: 'Randevu cevabınız bekleniyor', body: 'Randevuya 24 saat kalana kadar "Geleceğiz" ya da "Gelmeyeceğiz" diyebilirsiniz.', tag: 'appt-eve' })
     }
   }
   // 3) Yaklaşık 1 saat kala (45–75 dk). Veli "Gelemeyeceğiz" demişse ne veliye ne öğretmene gönderilir.
