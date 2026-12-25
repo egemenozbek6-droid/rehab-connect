@@ -27,6 +27,28 @@ import { supabase } from './lib/supabase'
 
 type Tab = 'register' | 'files' | 'calendar' | 'transfer' | 'guidance' | 'archive' | 'report' | 'home' | 'sessions' | 'session' | 'messages' | 'gallery' | 'manage' | 'audit' | 'profile' | 'bugs' | 'privacy'
 
+/** Bildirim / deep-link URL'sinden sekme çıkarır. Örn: /?tab=messages, /#calendar, /messages */
+function tabFromUrl(raw: string | null | undefined): Tab | null {
+  if (!raw) return null
+  try {
+    const base = typeof location !== 'undefined' ? location.origin : 'https://app.local'
+    const u = new URL(raw, base)
+    const q = (u.searchParams.get('tab') || u.searchParams.get('screen') || '').toLowerCase()
+    const path = (u.pathname || '/').replace(/^\/+|\/+$/g, '').toLowerCase()
+    const hash = (u.hash || '').replace(/^#/, '').toLowerCase()
+    const key = q || hash || path
+    if (!key || key === 'index.html') return null
+    if (key === 'messages' || key === 'mesaj' || key === 'mesajlar') return 'messages'
+    if (key === 'calendar' || key === 'takvim' || key === 'randevu' || key === 'randevular' || key === 'appt') return 'calendar'
+    if (key === 'sessions' || key === 'dersler' || key === 'homework') return 'sessions'
+    if (key === 'home' || key === 'ana') return 'home'
+    if (key === 'profile' || key === 'profil') return 'profile'
+    if (key === 'report' || key === 'rapor') return 'report'
+  } catch { /* ignore */ }
+  return null
+}
+
+
 function Clock() {
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
@@ -60,6 +82,28 @@ function Shell() {
     }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
+  }, [])
+
+  // Bildirim tıklanınca (SW postMessage) veya URL ile açılınca ilgili sekmeye git.
+  useEffect(() => {
+    const goFromUrl = (raw: string | null | undefined) => {
+      const next = tabFromUrl(raw)
+      if (!next) return
+      setFocusStudent(null)
+      setTab(next)
+      window.history.replaceState({ tab: next, student: null }, '')
+    }
+    // İlk yükleme: ?tab= veya #...
+    goFromUrl(window.location.href)
+
+    const onMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; url?: string } | null
+      if (data?.type === 'notification-click') goFromUrl(data.url || '/')
+    }
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', onMessage)
+      return () => navigator.serviceWorker.removeEventListener('message', onMessage)
+    }
   }, [])
 
   if (!ready) {
