@@ -87,11 +87,11 @@ export function AttentionPanel() {
     .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
     .map(a => `${active.find(s => s.id === a.studentId)?.name ?? '—'} · ${a.date.slice(8)}.${a.date.slice(5, 7)} ${a.time} · ${name(a.teacherId)}`)
 
-  // Seansa 4 saat veya daha az kaldı ve veli hâlâ yanıtlamadı (Takvim → "Teyitsiz" filtresiyle aynı kural)
+  // Cevap süresi doldu ve veli yanıtlamadı (Takvim → "Teyitsiz" filtresiyle aynı kural)
   const unconfirmed = appointments
     .filter(a => isUnconfirmed(a, now))
     .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
-    .map(a => `${active.find(s => s.id === a.studentId)?.name ?? '—'} · ${dayShort(a)} · ${name(a.teacherId)} · ${Math.max(minutesUntil(a, now), 0)} dk kaldı`)
+    .map(a => `${active.find(s => s.id === a.studentId)?.name ?? '—'} · ${dayShort(a)} · ${name(a.teacherId)} · ${Math.max(Math.ceil(minutesUntil(a, now) / 60), 0)} saat kaldı`)
   const repeatCancel = repeatCancelItems(appointments, active)
   const ram = ramBlocks(ramReports, students, now)
 
@@ -107,7 +107,7 @@ export function AttentionPanel() {
     ...ram,
     noCategoryBlock(students),
     { icon: '💬', title: '48 saattir cevapsız veli mesajı', items: unanswered, empty: 'Cevap bekleyen veli mesajı yok.' },
-    { icon: '⏳', title: 'Teyitsiz seanslar (4 saat içinde, yanıt yok)', items: unconfirmed, empty: 'Yaklaşan seansların hepsi yanıtlanmış.' },
+    { icon: '⏳', title: 'Teyitsiz seanslar (24 saatten az kaldı, yanıt yok)', items: unconfirmed, empty: 'Yaklaşan seansların hepsi yanıtlanmış.' },
     { icon: '🔁', title: 'Bu ay 2+ kez iptal eden öğrenciler', items: repeatCancel, empty: 'Bu ay sık iptal eden yok.' },
     { icon: '🙋', title: 'Gelemeyeceğini bildirenler (7 gün)', items: notComing, empty: 'Gelemeyeceğini bildiren yok.' },
     { icon: '🕒', title: '3 haftadır derse gelmeyenler', items: away, empty: 'Herkes son 3 haftada derse gelmiş.' },

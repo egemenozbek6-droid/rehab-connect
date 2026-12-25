@@ -1,3 +1,4 @@
+import { clearDrafts } from '../lib/useDraft'
 import { toLoginEmail } from '../lib/phoneLogin'
 import { supabase } from '../lib/supabase'
 import type { ActionContext, Store } from './types'
@@ -41,6 +42,7 @@ export function createAuthActions(
       const current = latest.current.me
       if (current) await log('giris', 'Çıkış yapıldı', current.email, current).catch(() => undefined)
       await supabase.auth.signOut()
+      clearDrafts()
       setMeId(null)
       window.location.reload() // bellekteki tüm veriyi temizler
     },

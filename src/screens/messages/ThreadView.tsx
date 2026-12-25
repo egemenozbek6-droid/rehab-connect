@@ -7,6 +7,8 @@ import { Empty, Header, Segmented, roleName } from '../../components/ui'
 import { convTeacherOf, staffPeerOf, teachersOf } from '../../lib/access'
 import { fmtDay, fmtTime } from '../../lib/dates'
 import { useAttachments } from '../../lib/useAttachments'
+import { useDraft } from '../../lib/useDraft'
+import { sendError } from '../../lib/sendError'
 import { useToast } from '../../lib/toastContext'
 import type { Student } from '../../types'
 
@@ -15,7 +17,6 @@ export function ThreadView({ studentId, initialChannel = 'parent', onBack }: { s
   useEffect(() => { void loadStudentHistory(studentId) }, [studentId, loadStudentHistory])
   const toast = useToast()
   const student = students.find(s => s.id === studentId) as Student | undefined
-  const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
   const [channel, setChannel] = useState<'parent' | 'staff'>(initialChannel)
   // Admin: staff alt-modu — öğretmen kanalı mı yoksa veli↔müdür mü?
@@ -35,6 +36,9 @@ export function ThreadView({ studentId, initialChannel = 'parent', onBack }: { s
   const isParent = me?.role === 'parent'
   // Veli↔müdür: channel staff + peer yok
   const principalMode = channel === 'staff' && (isParent || (me?.role === 'admin' && adminStaffMode === 'principal'))
+
+  // Her konuşmanın (kanal + karşı taraf) kendi taslağı var; yazı yanlış kişiye taşınmaz.
+  const [text, setText] = useDraft(`m-${me?.id}-${studentId}-${channel}-${channel === 'staff' ? (principalMode ? 'mudur' : peerId) : toId}`, '')
 
   const thread = useMemo(
     () =>
@@ -85,7 +89,7 @@ export function ThreadView({ studentId, initialChannel = 'parent', onBack }: { s
       setText('')
       attachments.clear()
     } catch (error) {
-      toast(error instanceof Error ? error.message : 'Gönderilemedi.', 'error')
+      toast(sendError(error, 'Gönderilemedi.'), 'error')
     } finally {
       setSending(false)
     }

@@ -1,3 +1,5 @@
+import { useDraft } from '../lib/useDraft'
+import { sendError } from '../lib/sendError'
 import { isLimited, teachersOf } from '../lib/access'
 import { useState } from 'react'
 import { useStore } from '../store'
@@ -102,12 +104,13 @@ export function TeacherSession({ initialStudentId }: { initialStudentId: string 
   const mine = students.filter(s => !s.archived && teachersOf(s).includes(me?.id ?? ''))
   const [studentId, setStudentId] = useState(initialStudentId && mine.some(s => s.id === initialStudentId) ? initialStudentId : (mine[0]?.id ?? ''))
   const [category, setCategory] = useState(moduleCatalog[0].category)
-  const [picked, setPicked] = useState<ModulePick[]>([])
   const [showAllCats, setShowAllCats] = useState(false)
-  const [progress, setProgress] = useState(70)
-  const [developmentNote, setDevelopmentNote] = useState('')
-  const [homework, setHomework] = useState('')
-  const [lessonNote, setLessonNote] = useState('')
+  const draft = `s-${me?.id}-${studentId}-`
+  const [picked, setPicked] = useDraft<ModulePick[]>(draft + 'modules', [])
+  const [progress, setProgress] = useDraft(draft + 'progress', 70)
+  const [developmentNote, setDevelopmentNote] = useDraft(draft + 'dev', '')
+  const [homework, setHomework] = useDraft(draft + 'hw', '')
+  const [lessonNote, setLessonNote] = useDraft(draft + 'note', '')
   const [saving, setSaving] = useState(false)
   const [warning, setWarning] = useState('')
   const attachments = useAttachments()
@@ -177,9 +180,10 @@ export function TeacherSession({ initialStudentId }: { initialStudentId: string 
       setHomework('')
       setLessonNote('')
       setDevelopmentNote('')
+      setProgress(70)
       attachments.clear()
     } catch (error) {
-      toast(error instanceof Error ? error.message : 'Seans kaydedilemedi.', 'error')
+      toast(sendError(error, 'Seans kaydedilemedi.'), 'error')
     } finally {
       setSaving(false)
     }
@@ -196,12 +200,9 @@ export function TeacherSession({ initialStudentId }: { initialStudentId: string 
         <div className="card">
           <label className="label" htmlFor="student">Öğrenci</label>
           <select id="student" className="input" value={studentId} onChange={event => {
-            const cats = studentCategories(mine.find(s => s.id === event.target.value))
             setStudentId(event.target.value)
             setWarning('')
             setShowAllCats(false)
-            // Yeni öğrencinin almadığı kategorilerden seçilmiş modüller listede kalmasın
-            if (cats.length) setPicked(list => list.filter(p => cats.includes(p.category)))
           }}>
             {mine.map(student => <option key={student.id} value={student.id}>{student.name}</option>)}
           </select>

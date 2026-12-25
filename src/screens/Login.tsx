@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useStore } from '../store'
+import { institutionPhone, telHref } from '../lib/institution'
 import { InstallHelp } from './ProfileExtras'
 import { PasswordInput } from '../components/PasswordInput'
 import { APP_NAME, APP_SHORT, APP_TAGLINE } from '../lib/brand'
@@ -25,6 +26,8 @@ export function LoginScreen() {
       setBusy(false)
     }
   }
+
+  const phone = institutionPhone()
 
   return (
     <div className="login-screen">
@@ -52,6 +55,7 @@ export function LoginScreen() {
 
 
       <p className="card-sub" style={{ textAlign: 'center', marginTop: 14 }}>Şifrenizi unuttuysanız kurumumuza başvurun, yeni şifrenizi iletelim.</p>
+      {phone && <a className="btn btn-outline" style={{ textDecoration: 'none', textAlign: 'center' }} href={telHref(phone)}>📞 Kurumu arayın</a>}
       <InstallHelp compact />
     </div>
   )

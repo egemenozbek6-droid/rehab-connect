@@ -1,3 +1,4 @@
+import { telHref } from '../lib/institution'
 import { useState } from 'react'
 import { useStore } from '../store'
 import { useToast } from '../lib/toastContext'
@@ -110,7 +111,7 @@ export function CalendarScreen() {
   const sName = (id: string) => students.find(s => s.id === id)?.name ?? userById(id)?.name ?? '—'
   const teacherIds = [...new Set(appointments.map(a => a.teacherId))]
   const byTeacher = (a: Appointment) => teacherFilter === 'all' || a.teacherId === teacherFilter
-  // Teyitsiz: seansa 4 saat veya daha az kaldı, veli hâlâ yanıtlamadı (hafta seçiciden bağımsız, yalnızca yönetici)
+  // Teyitsiz: cevap süresi doldu, veli yanıtlamadı (hafta seçiciden bağımsız, yalnızca yönetici)
   const unconfirmed = me.role === 'admin' ? appointments.filter(a => isUnconfirmed(a, now) && byTeacher(a)) : []
   const showUnconfirmed = view === 'unconfirmed' && me.role === 'admin'
   const inWeek = showUnconfirmed ? unconfirmed : appointments.filter(a => a.date >= days[0] && a.date <= days[6] && byTeacher(a))
@@ -137,7 +138,7 @@ export function CalendarScreen() {
             {teacherIds.map(id => <option key={id} value={id}>{userById(id)?.name ?? id}</option>)}
           </select>
         )}
-        {showUnconfirmed && <div className="card-sub" style={{ marginBottom: 8 }}>Seansa 4 saat veya daha az kaldı ve veli henüz yanıtlamadı: {inWeek.length} randevu. Velileri arayıp teyit alabilirsiniz.</div>}
+        {showUnconfirmed && <div className="card-sub" style={{ marginBottom: 8 }}>Seansa 24 saatten az kaldı ve veli yanıtlamadı: {inWeek.length} randevu. Velileri arayıp teyit alabilirsiniz.</div>}
         {!showUnconfirmed && <div className="card-sub" style={{ marginBottom: 8 }}>Bu hafta: {inWeek.length} randevu · {n('attended')} geldi · {n('absent')} gelmedi · {n('excused')} mazeretli · {n('cancelled')} iptal</div>}
         {inWeek.length === 0 && (showUnconfirmed ? <Empty icon="✅" title="Teyitsiz randevu yok" hint="Yaklaşan seansların hepsi yanıtlanmış." /> : <Empty icon="📅" title="Bu hafta randevu yok" hint={canEdit ? 'Yukarıdan randevu ekleyebilirsiniz.' : 'Öğretmen randevu eklediğinde burada görünür.'} />)}
         {shownDays.map(day => {
@@ -153,6 +154,12 @@ export function CalendarScreen() {
                     <span className={'badge ' + APPT_BADGE[a.status]} style={{ marginLeft: 'auto' }}>{APPT_LABEL[a.status]}</span>
                   </div>
                   <ApptResponse a={a} />
+                  {showUnconfirmed && (() => {
+                    const parent = userById(students.find(x => x.id === a.studentId)?.parentId ?? '')
+                    return parent?.phone
+                      ? <a className="btn btn-outline btn-sm" style={{ marginTop: 8, textDecoration: 'none' }} href={telHref(parent.phone)}>📞 {parent.name} · {parent.phone}</a>
+                      : <div className="card-sub" style={{ marginTop: 6 }}>{parent?.name ?? 'Veli'}: telefon kayıtlı değil</div>
+                  })()}
                   {canEdit && (
                     <div className="btn-row" style={{ marginTop: 8 }}>
                       {BUTTONS.map(b => <button key={b.status} className={'btn btn-sm ' + (a.status === b.status ? 'btn-primary' : 'btn-outline')} onClick={() => mark(a.id, b.status)}>{b.icon} {APPT_LABEL[b.status]}</button>)}

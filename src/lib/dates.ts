@@ -26,8 +26,6 @@ export const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).p
 // ---- Randevu saati kuralları (Türkiye UTC+3, yaz saati yok; cihaz saat diliminden bağımsız) ----
 /** Seansa bu kadar dakikadan az kaldıysa veli uygulamadan iptal edemez. */
 export const APPT_LOCK_MIN = 24 * 60
-/** Seansa bu kadar dakika kala hâlâ yanıt yoksa "teyitsiz" sayılır. */
-export const APPT_UNCONFIRMED_MIN = 240
 /** Onay kartı: önümüzdeki bu kadar saat içindeki yanıtsız seanslar için zorunlu çıkar. */
 export const APPT_GATE_HOURS = 72
 export const apptStartMs = (date: string, time: string) => new Date(`${date}T${time}:00+03:00`).getTime()

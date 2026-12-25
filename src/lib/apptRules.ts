@@ -1,6 +1,6 @@
 // Veli seans onayı kuralları (saf fonksiyonlar: ekranlar, onay kartı ve Dikkat paneli aynısını kullanır).
 // Sunucudaki karşılığı: supabase/migrations/012_appointment_confirmation.sql ve 016_appointment_deadline.sql (24 saat kilidi sunucuda da zorlanır).
-import { APPT_GATE_HOURS, APPT_LOCK_MIN, APPT_UNCONFIRMED_MIN, apptStartMs } from './dates'
+import { APPT_GATE_HOURS, APPT_LOCK_MIN, apptStartMs } from './dates'
 import type { Appointment, CancelReason } from '../types'
 
 export const CANCEL_REASONS: { value: CancelReason; label: string; icon: string }[] = [
@@ -25,8 +25,8 @@ export const pendingForGate = (list: Appointment[], now = Date.now()) =>
     .filter(a => live(a) && !a.parentResponse && !isResponseLocked(a, now) && minutesUntil(a, now) <= APPT_GATE_HOURS * 60)
     .sort((a, b) => apptStartMs(a.date, a.time) - apptStartMs(b.date, b.time))
 
-/** Teyitsiz: seansa 4 saat veya daha az kaldı, hâlâ yanıt yok. */
-export const isUnconfirmed = (a: Appointment, now = Date.now()) => live(a) && !a.parentResponse && minutesUntil(a, now) > 0 && minutesUntil(a, now) <= APPT_UNCONFIRMED_MIN
+/** Teyitsiz: cevap süresi doldu (24 saatten az kaldı), hâlâ yanıt yok. */
+export const isUnconfirmed = (a: Appointment, now = Date.now()) => live(a) && !a.parentResponse && minutesUntil(a, now) > 0 && isResponseLocked(a, now)
 
 /** Takvim ayında (YYYY-AA) "gelemeyeceğiz" diyen randevular, öğrenci başına. */
 export function cancelsByStudent(list: Appointment[], month: string) {
