@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { NavCtx } from './lib/navContext'
 import { APP_NAME } from './lib/brand'
 import { StoreProvider, useStore } from './store'
@@ -41,6 +41,8 @@ function Shell() {
   const { missing } = usePrivacy()
   const [tab, setTab] = useState<Tab>('home')
   const [focusStudent, setFocusStudent] = useState<string | null>(null)
+
+  const [reset, setReset] = useState(0)
 
   const meId = me?.id
   useEffect(() => {
@@ -90,6 +92,16 @@ function Shell() {
     setTab(next)
   }
 
+  // Açık olan sekmeye tekrar basınca sekme baştan açılır (en üst, ana liste).
+  // Seans formunda yazılanlar silinmesin diye orada yalnızca en üste kaydırılır.
+  const tapTab = (next: Tab) => {
+    if (next !== tab) return open(next)
+    if (next === 'session') return document.querySelector('.content')?.scrollTo({ top: 0, behavior: 'smooth' })
+    window.history.replaceState({ tab: next, student: null }, '')
+    setFocusStudent(null)
+    setReset(n => n + 1)
+  }
+
   const nav: { tab: Tab; icon: string; label: string; badge?: number }[] =
     me.role === 'parent'
       ? [
@@ -133,6 +145,7 @@ function Shell() {
       <MfaNudge onOpenProfile={() => open('profile')} />
       <ErrorBoundary resetKey={tab + (focusStudent ?? '')}>
       {me.role === 'parent' && <ApptConfirmGate />}
+      <Fragment key={reset}>
       {me.role === 'parent' && tab === 'home' && <ParentHome go={next => open(next)} />}
       {me.role === 'parent' && tab === 'sessions' && <ParentSessions />}
       {me.role === 'teacher' && tab === 'home' && <TeacherHome onSession={id => open('session', id)} onMessage={id => open('messages', id)} onGo={t => open(t)} />}
@@ -153,11 +166,12 @@ function Shell() {
       {tab === 'report' && <ReportScreen />}
       {tab === 'profile' && <ProfileScreen />}
       {tab === 'privacy' && <PrivacyScreen />}
+      </Fragment>
       </ErrorBoundary>
 
       <nav className={'bottom-nav' + (nav.length >= 5 ? ' nav-5' : '')} aria-label="Ana menü">
         {nav.map(item => (
-          <button key={item.tab} className={'nav-item ' + (tab === item.tab ? 'active' : '')} onClick={() => open(item.tab)} aria-current={tab === item.tab ? 'page' : undefined}>
+          <button key={item.tab} className={'nav-item ' + (tab === item.tab ? 'active' : '')} onClick={() => tapTab(item.tab)} aria-current={tab === item.tab ? 'page' : undefined}>
             <span className="nav-icon">{item.icon}{item.badge ? <span className="nav-badge">{item.badge > 99 ? '99+' : item.badge}</span> : null}</span>
             <span className="nav-label">{item.label}</span>
           </button>
