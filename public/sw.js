@@ -25,7 +25,12 @@ self.addEventListener('notificationclick', event => {
   event.waitUntil((async () => {
     const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
     for (const client of all) {
-      if ('focus' in client) { await client.focus(); return }
+      if ('focus' in client) {
+        await client.focus()
+        // Açık pencereyi yalnızca öne almak yetmez; ilgili sekmeye yönlendir.
+        try { client.postMessage({ type: 'notification-click', url }) } catch { /* eski istemci */ }
+        return
+      }
     }
     await self.clients.openWindow(url)
   })())
