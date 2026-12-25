@@ -10,6 +10,7 @@ import { DashHero, Tiles, todayLabel } from '../components/Dash'
 import { GuidanceItem } from './Guidance'
 import { Announcements } from './Messages'
 import { ProgressChart, WeekSummaryCard } from '../components/ParentInsights'
+import { NotificationsNudge } from './Notifications'
 
 function useChild() {
   const { me, students } = useStore()
@@ -63,6 +64,7 @@ export function ParentHome({ go }: { go: (tab: 'sessions' | 'messages' | 'calend
       <Header title="Ana Sayfa" role="parent" />
       <div className="content">
         <DashHero title={`Merhaba, ${me.name.split(' ')[0]} 👋`} subtitle={`${todayLabel()} · ${child.name}`} />
+        <NotificationsNudge />
         <Tiles items={[
           { icon: '📚', label: 'Bu ay ders', value: monthSessions.length },
           { icon: '💬', label: 'Yeni mesaj', value: unread },
